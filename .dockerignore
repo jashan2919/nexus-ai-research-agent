@@ -1,0 +1,13 @@
+# Build context for frontend/Dockerfile (the backend image uses backend/ as its context).
+.git
+.env
+.env.*
+**/node_modules
+**/dist
+**/.venv
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
+backend
+evaluation
+docs

@@ -1,0 +1,11 @@
+# Normalise line endings in the repository to LF. Dockerfiles, shell snippets and nginx configs
+# run inside Linux containers, where CRLF line endings break them.
+* text=auto eol=lf
+
+# Binary assets
+*.png binary
+*.jpg binary
+*.webp binary
+*.pdf binary
+*.ico binary
+*.woff2 binary

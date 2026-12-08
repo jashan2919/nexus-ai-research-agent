@@ -1,0 +1,18 @@
+# Repository-root ruff config, so `ruff check` gives the same result from any directory.
+# It mirrors [tool.ruff] in backend/pyproject.toml (the source of truth for the backend).
+line-length = 120
+target-version = "py311"
+extend-exclude = ["backend/alembic/versions", "**/node_modules", "**/.venv"]
+
+[lint]
+select = ["E", "F", "W", "I", "B", "UP", "BLE", "SIM", "RUF"]
+ignore = ["B008", "RUF001", "RUF002", "RUF003", "RUF012", "SIM108"]
+
+[lint.per-file-ignores]
+"backend/tests/*" = ["BLE001", "B017"]
+"evaluation/tests/*" = ["BLE001", "B017"]
+
+[lint.isort]
+known-first-party = ["app"]
+# backend/alembic (the migrations folder) would otherwise make the alembic package look first-party.
+known-third-party = ["alembic"]
