@@ -7,7 +7,7 @@ This document explains how NEXUS AI is put together and why. For endpoint detail
 
 ```mermaid
 flowchart LR
-    B[Browser<br/>React + TypeScript] -->|HTTPS, one origin| N[nginx<br/>static files + reverse proxy]
+    B[Browser<br/>React + TypeScript] -->|one origin; TLS ends in front| N[nginx<br/>static files + reverse proxy]
     N -->|/api/*  ·  SSE unbuffered| A[FastAPI API]
     A -->|SQL| P[(PostgreSQL<br/>users, documents, chunks,<br/>runs, steps, reports)]
     A -->|vectors, owner-filtered| Q[(Qdrant)]
@@ -16,7 +16,7 @@ flowchart LR
     W --> P
     W --> Q
     W -->|optional| L[LLM provider<br/>Anthropic / OpenAI]
-    A -. reads uploads .- V[(uploads volume)]
+    A -. writes and serves originals .- V[(uploads volume)]
     W -. reads uploads .- V
 ```
 
