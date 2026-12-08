@@ -3,16 +3,28 @@
 Every test gets an isolated stack: a temporary SQLite database (schema created by the
 real Alembic migration), an in-memory Qdrant, the hashing embedder and the inline job
 runner. No network access or API keys are needed.
+
+The same suite can run against real backing services (CI does this):
+
+* ``NEXUS_TEST_DATABASE_URL`` - an admin URL of a PostgreSQL server, e.g.
+  ``postgresql+psycopg://nexus:secret@localhost:5432/postgres``. Each test gets its own freshly
+  created database (migrated by Alembic), dropped afterwards.
+* ``NEXUS_TEST_QDRANT_URL`` - a Qdrant server, e.g. ``http://localhost:6333``. Each test gets
+  uniquely prefixed collections, deleted afterwards, and the vector store talks to the server
+  exactly as production does.
 """
 
 from __future__ import annotations
 
 import io
+import os
 import time
+import uuid
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+import sqlalchemy as sa
 from fastapi.testclient import TestClient
 from qdrant_client import QdrantClient
 
@@ -23,14 +35,36 @@ from app.services.task_queue import InlineDispatcher
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
+EXTERNAL_DATABASE_URL = os.environ.get("NEXUS_TEST_DATABASE_URL") or None
+EXTERNAL_QDRANT_URL = os.environ.get("NEXUS_TEST_QDRANT_URL") or None
+
 
 @pytest.fixture
-def settings(tmp_path: Path) -> Settings:
+def database_url(tmp_path: Path) -> Iterator[str]:
+    if not EXTERNAL_DATABASE_URL:
+        yield f"sqlite:///{(tmp_path / 'test.db').as_posix()}"
+        return
+    name = f"nexus_test_{uuid.uuid4().hex[:12]}"
+    admin = sa.create_engine(EXTERNAL_DATABASE_URL, isolation_level="AUTOCOMMIT")
+    with admin.connect() as conn:
+        conn.execute(sa.text(f'CREATE DATABASE "{name}"'))
+    try:
+        yield sa.make_url(EXTERNAL_DATABASE_URL).set(database=name).render_as_string(hide_password=False)
+    finally:
+        with admin.connect() as conn:  # FORCE closes the app's pooled connections (PostgreSQL 13+)
+            conn.execute(sa.text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
+        admin.dispose()
+
+
+@pytest.fixture
+def settings(tmp_path: Path, database_url: str) -> Settings:
     return Settings(
         app_env="test",
         secret_key="test-secret-key-that-is-long-enough-for-hs256-0123456789",
         data_dir=tmp_path,
-        database_url=f"sqlite:///{(tmp_path / 'test.db').as_posix()}",
+        database_url=database_url,
+        qdrant_url=EXTERNAL_QDRANT_URL,
+        qdrant_collection_prefix=f"test{uuid.uuid4().hex[:10]}" if EXTERNAL_QDRANT_URL else "nexus",
         log_json=False,
         log_level="WARNING",
         llm_provider="demo",
@@ -48,11 +82,18 @@ def settings(tmp_path: Path) -> Settings:
 
 @pytest.fixture
 def container(settings: Settings) -> Iterator[Container]:
-    c = build_container(settings, qdrant_client=QdrantClient(":memory:"))
+    # With a Qdrant server configured, let the app build its own remote client (the production path).
+    c = build_container(settings, qdrant_client=None if EXTERNAL_QDRANT_URL else QdrantClient(":memory:"))
     yield c
     set_container(None)
     if c.dispatcher is not None:
         c.dispatcher.shutdown()
+    if EXTERNAL_QDRANT_URL:
+        server = QdrantClient(url=EXTERNAL_QDRANT_URL)
+        for collection in server.get_collections().collections:
+            if collection.name.startswith(settings.qdrant_collection_prefix):
+                server.delete_collection(collection.name)
+        server.close()
 
 
 @pytest.fixture
