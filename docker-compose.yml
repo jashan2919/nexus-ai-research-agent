@@ -1,0 +1,114 @@
+# NEXUS AI — production-style stack.
+#
+#   cp .env.example .env      # then set SECRET_KEY, POSTGRES_PASSWORD and (optionally) an LLM key
+#   docker compose up -d --build
+#   open http://localhost:8080
+#
+# Only the web container publishes a port. The API, worker and data services are reachable
+# solely on the internal network, behind nginx (which proxies /api and the SSE stream).
+
+name: nexus-ai
+
+x-backend: &backend
+  build:
+    context: ./backend
+  image: nexus-ai-backend:latest
+  restart: unless-stopped
+  env_file: .env
+  # Values below override .env: they describe how the containers reach each other.
+  environment: &backend-env
+    APP_ENV: production
+    SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY in .env (at least 32 random characters)}
+    DATA_DIR: /data
+    DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-nexus}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-nexus}
+    QDRANT_URL: http://qdrant:6333
+    REDIS_URL: redis://redis:6379/0
+    TASK_BACKEND: celery
+    AUTO_MIGRATE: "false"          # the api container runs `alembic upgrade head` before starting
+    EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-fastembed}
+    CORS_ORIGINS: ${PUBLIC_ORIGIN:-http://localhost:8080}
+  volumes:
+    - uploads:/data                # uploaded files: written by the api, read by the worker
+    - models:/models               # embedding/reranker model cache shared by api and worker
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+    qdrant:
+      condition: service_healthy
+
+services:
+  api:
+    <<: *backend
+
+  worker:
+    <<: *backend
+    command: ["celery", "-A", "app.worker.celery_app:celery_app", "worker", "--queues", "ingestion,research",
+              "--concurrency", "${WORKER_CONCURRENCY:-2}", "--loglevel", "INFO"]
+    healthcheck:
+      disable: true                # the image healthcheck probes the HTTP API, which the worker does not serve
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      qdrant:
+        condition: service_healthy
+      api:
+        condition: service_healthy # schema migrations have run
+
+  web:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    image: nexus-ai-web:latest
+    restart: unless-stopped
+    ports:
+      - "${WEB_PORT:-8080}:8080"
+    depends_on:
+      api:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-nexus}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-nexus}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no"]   # queue + rate-limit counters only
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  qdrant:
+    image: qdrant/qdrant:v1.20.3
+    restart: unless-stopped
+    volumes:
+      - qdrant-data:/qdrant/storage
+    healthcheck:
+      # The image ships without curl/wget; probe the HTTP port with bash's /dev/tcp.
+      test: ["CMD-SHELL", "bash -c ':> /dev/tcp/127.0.0.1/6333' || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  postgres-data:
+  qdrant-data:
+  uploads:
+  models:
