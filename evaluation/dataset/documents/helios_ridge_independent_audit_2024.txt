@@ -1,0 +1,30 @@
+Independent Technical Audit: Helios Ridge Solar Farm, Operating Year 2024
+
+Prepared by Northgate Engineering Assurance for the Carrow Valley Regional Grid Authority. Synthetic document authored for the NEXUS AI evaluation set; all names and figures are fictional.
+
+Scope and Method
+
+Northgate Engineering Assurance was engaged to verify the operational performance claims made in the Helios Ridge 2024 annual operations report. The audit reviewed revenue-grade meter data at the point of connection, SCADA logs, maintenance records and the battery management system history. Site inspections were carried out on 11 and 12 February 2025.
+
+Energy Export Verification
+
+Revenue meter data shows net exports of 94,700 MWh in 2024. This is 1,700 MWh lower than the 96,400 MWh stated by the operator. The difference is traced to a calibration drift in the operator's check meter, which over-recorded output by approximately 1.8 percent from June onwards. The audit therefore considers 94,700 MWh to be the correct export figure.
+
+Using the verified export figure, the capacity factor for 2024 is 22.5 percent rather than the 22.9 percent reported.
+
+Availability and Reliability
+
+The audit verified plant availability of 98.4 percent. The small difference from the operator's figure of 98.6 percent arises because the operator excluded a planned 9-hour substation outage in October from its availability calculation.
+
+The audit agrees that tracker motors were the most frequent fault type. However, the stock of spare tracker motors held on site, eight units, is considered insufficient for a plant of this size. The auditors recommend holding at least twenty spare motors to keep repair times below eight hours.
+
+Battery Storage Performance
+
+Battery management system records indicate a round-trip efficiency of 84.1 percent over the period April to December 2024, lower than the 86.4 percent reported by the operator. The operator's figure excluded auxiliary consumption for the battery cooling system. The audit found no safety concerns with the battery installation and confirmed that the fire suppression system was inspected in November 2024.
+
+Recommendations
+
+1. Recalibrate the operator check meter and reconcile monthly reports against revenue meter data.
+2. Increase the spare tracker motor inventory to at least twenty units.
+3. Include auxiliary loads when reporting battery round-trip efficiency.
+4. Commission a lightning protection study following the August inverter failure.

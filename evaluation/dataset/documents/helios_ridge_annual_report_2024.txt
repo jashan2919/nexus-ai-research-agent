@@ -1,0 +1,39 @@
+Helios Ridge Solar Farm — Annual Operations Report 2024
+
+Prepared by the Helios Ridge Energy Ltd. operations office. Synthetic document authored for the NEXUS AI evaluation set; all names and figures are fictional.
+
+Executive Overview
+
+Helios Ridge is a 48 MW (AC) single-axis tracking photovoltaic plant located on former grazing land in the Carrow Valley. In 2024 the plant exported 96,400 MWh of electricity to the regional grid, an increase of 7.2 percent over 2023. The annual capacity factor was 22.9 percent, compared with 21.4 percent the previous year. The improvement is attributed mainly to the tracker control software upgrade completed in March and to lower curtailment during the summer months.
+
+Plant availability averaged 98.6 percent across the year. The largest single outage occurred on 14 August, when a lightning strike damaged inverter station 3 and removed 6 MW of capacity for eleven days. Insurance covered the replacement cost of the damaged inverter, which was 412,000 euros.
+
+Curtailment
+
+Grid operator curtailment instructions reduced potential output by 3,150 MWh in 2024, down from 5,820 MWh in 2023. Most curtailment occurred on spring weekends with low demand and high solar irradiance. The operations team estimates that the new battery system described in Section 4 recovered approximately 1,100 MWh that would otherwise have been curtailed.
+
+Maintenance and Reliability
+
+Preventive maintenance followed the quarterly schedule. Module cleaning was carried out four times, using robotic dry-brush cleaners on rows A to L and manual washing on rows M to R. Soiling losses fell to 1.8 percent from 2.6 percent in 2023 after the robotic cleaners were introduced.
+
+A thermographic drone survey in May identified 214 modules with hot spots. Of these, 189 were replaced under the manufacturer's warranty by the end of September. Tracker motor failures were the most frequent fault type, with 57 recorded events; the mean time to repair a tracker fault was 6.5 hours.
+
+Health and Safety
+
+The site recorded zero lost-time injuries in 2024. There were three minor first-aid incidents, all related to heat exposure during summer maintenance. In response, summer working hours were shifted to begin at 05:30 and end at 13:30 between June and August.
+
+Section 4: Battery Energy Storage
+
+A 20 MW / 40 MWh lithium iron phosphate (LFP) battery energy storage system entered commercial operation on 2 April 2024. The battery charges from the solar plant during periods of curtailment or low prices and discharges during the evening peak. Round-trip efficiency measured over the first six months of operation was 86.4 percent. The battery completed 231 full equivalent cycles in 2024.
+
+Financial Summary
+
+Revenue from electricity sales was 7.9 million euros in 2024, of which 1.3 million euros came from battery arbitrage and grid balancing services. Operating expenditure was 2.1 million euros. The levelised cost of energy for the plant, including the battery, is estimated at 41 euros per MWh.
+
+Community and Environment
+
+Sheep grazing continued under the agrivoltaic arrangement with two local farms, with around 600 sheep managing vegetation between the panel rows. The community benefit fund distributed 96,000 euros to local projects, including a new roof for the Carrow Valley primary school.
+
+Outlook for 2025
+
+The operator plans to repower inverter stations 1 and 2 with higher-efficiency units in 2025 and to apply for a grid connection upgrade from 48 MW to 60 MW. Expected exports for 2025 are between 98,000 and 101,000 MWh, assuming average irradiance.

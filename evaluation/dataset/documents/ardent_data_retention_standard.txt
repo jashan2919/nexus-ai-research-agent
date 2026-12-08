@@ -1,0 +1,23 @@
+Ardent Logistics — Data Retention and Deletion Standard
+
+Version 2.1, approved by the Data Governance Board in March 2024. Synthetic document authored for the NEXUS AI evaluation set; all names and figures are fictional.
+
+Retention Schedule
+
+Customer account records are retained for the life of the account plus 24 months. Shipment tracking data is retained for 36 months after delivery. Customer support call recordings are kept for 90 days unless they are attached to an open complaint. Authentication and security logs are retained for 13 months to support incident investigation. Employee payroll records are retained for 7 years to meet tax obligations.
+
+Deletion
+
+When a retention period ends, data must be deleted or irreversibly anonymised within 30 days. Backups are rotated on a 35-day cycle, so deleted data disappears from backups within that period.
+
+Legal Hold
+
+The Legal department may place a legal hold on any data relevant to litigation, regulatory investigation or a reported security incident. Data under legal hold must not be deleted, even if its retention period has expired, until Legal releases the hold in writing.
+
+Customer Deletion Requests
+
+Customers may request deletion of their personal data through the privacy portal. Requests must be completed within one month. Shipment records needed for customs or tax purposes are exempt and are retained in restricted storage until their retention period ends.
+
+Responsibilities
+
+Each system owner must confirm compliance with this standard in an annual attestation submitted to the Data Governance Board by 31 January.

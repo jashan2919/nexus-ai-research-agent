@@ -1,0 +1,29 @@
+Clinical Study Summary: NTX-401 (Velarotide) Phase II Trial in Episodic Migraine Prevention
+
+Sponsor: Northline Therapeutics. Study code NTX401-P2-03. Synthetic document authored for the NEXUS AI evaluation set; the drug, sponsor and results are fictional.
+
+Study Design
+
+This was a randomised, double-blind, placebo-controlled Phase II trial conducted at 34 sites. A total of 412 adults with episodic migraine (4 to 14 migraine days per month) were randomised in a 1:1:1 ratio to velarotide 50 mg, velarotide 100 mg, or placebo, administered as a monthly subcutaneous injection for 12 weeks.
+
+Primary Endpoint
+
+The primary endpoint was the change from baseline in mean monthly migraine days over weeks 9 to 12. Mean monthly migraine days at baseline were 8.7 across all groups.
+
+Efficacy Results
+
+Velarotide 100 mg reduced monthly migraine days by 4.1 days from baseline, compared with a reduction of 2.3 days in the placebo group, a difference of 1.8 days that was statistically significant (p = 0.002). The 50 mg dose reduced monthly migraine days by 3.0 days, which was not statistically significant versus placebo (p = 0.09).
+
+A 50 percent or greater reduction in migraine days was achieved by 46 percent of patients on 100 mg, 35 percent on 50 mg and 24 percent on placebo.
+
+Safety and Tolerability
+
+The most common adverse event was injection-site reaction, reported by 14 percent of patients on 100 mg, 11 percent on 50 mg and 4 percent on placebo. Constipation was reported by 6 percent of patients on 100 mg. Serious adverse events occurred in 3 patients (one in each group) and none were judged related to the study drug. Discontinuation due to adverse events was 2.9 percent on 100 mg.
+
+Conclusions and Next Steps
+
+Velarotide 100 mg met the primary endpoint and was generally well tolerated over 12 weeks. The sponsor plans a 52-week Phase III programme using the 100 mg dose, with an additional 200 mg arm to explore dose response. The Phase III programme is expected to enrol approximately 1,500 patients.
+
+Limitations
+
+The 12-week treatment period is too short to assess long-term safety. Patients with chronic migraine (15 or more headache days per month) and patients over 65 years of age were excluded, so the results may not generalise to these groups.

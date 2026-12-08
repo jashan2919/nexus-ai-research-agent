@@ -1,0 +1,23 @@
+Grid Battery Procurement: Vendor and Chemistry Comparison
+
+Eastmarch Municipal Utilities, Procurement Committee Briefing. Synthetic document authored for the NEXUS AI evaluation set; all vendors and figures are fictional.
+
+Overview
+
+Eastmarch Municipal Utilities plans to procure a 30 MW / 120 MWh battery system to provide four-hour evening peak support. Three shortlisted bids were evaluated: Volterra Systems (lithium iron phosphate, LFP), Kestrel Power (nickel manganese cobalt, NMC) and Brightwell Storage (sodium-ion).
+
+Chemistry Comparison
+
+LFP cells offer a longer cycle life and a lower risk of thermal runaway than NMC, at the cost of lower energy density. Energy density matters less for stationary storage, where space is rarely the binding constraint. Sodium-ion cells avoid lithium and cobalt supply risks, but large-scale field experience remains limited.
+
+Bid Summary
+
+Volterra Systems: 6,000 cycle warranty to 70 percent capacity, round-trip efficiency 87 percent, price 255 euros per kWh.
+Kestrel Power: 4,000 cycle warranty to 70 percent capacity, round-trip efficiency 89 percent, price 238 euros per kWh.
+Brightwell Storage: 5,000 cycle warranty to 70 percent capacity, round-trip efficiency 82 percent, price 221 euros per kWh.
+
+Evaluation and Recommendation
+
+Bids were scored on lifetime cost per MWh delivered (50 percent weighting), safety and fire risk (25 percent), delivery schedule (15 percent) and supplier track record (10 percent). Volterra Systems achieved the highest overall score of 84 out of 100 because its longer warranty gives the lowest lifetime cost per MWh delivered, estimated at 118 euros. Kestrel Power scored 76 and Brightwell Storage scored 69.
+
+The committee recommends awarding the contract to Volterra Systems, with commissioning targeted for the third quarter of 2026. The committee also recommends that the contract include a performance guarantee requiring at least 85 percent round-trip efficiency including auxiliary loads.
