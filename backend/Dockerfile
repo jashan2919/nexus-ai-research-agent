@@ -25,14 +25,16 @@ COPY app ./app
 
 # Unprivileged runtime user; /data holds uploads (and SQLite/embedded Qdrant when no
 # external services are configured), /models caches downloaded embedding models.
-RUN groupadd --system nexus && useradd --system --gid nexus --home-dir /app nexus \
+# A fixed numeric UID lets orchestrators verify the user is not root (e.g. runAsNonRoot).
+RUN groupadd --system --gid 10001 nexus \
+    && useradd --system --uid 10001 --gid nexus --home-dir /app nexus \
     && mkdir -p /data /models && chown -R nexus:nexus /data /models
-USER nexus
+USER 10001:10001
 
 EXPOSE 8000
 
 HEALTHCHECK --interval=15s --timeout=5s --start-period=40s --retries=5 \
-    CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=4).status == 200 else 1)"
+    CMD ["python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=4).status == 200 else 1)"]
 
 # Migrations run once here (AUTO_MIGRATE is disabled in compose so the worker never races them).
 # --proxy-headers makes the per-IP rate limiter see the client address forwarded by nginx.
