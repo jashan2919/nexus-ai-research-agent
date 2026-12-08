@@ -47,6 +47,7 @@ EVAL_DIR = Path(__file__).resolve().parent
 ROOT = EVAL_DIR.parent
 BACKEND_DIR = ROOT / "backend"
 DATASET_DIR = EVAL_DIR / "dataset"
+DEFAULT_QUESTIONS = "qa.jsonl"  # the development set; qa_holdout.jsonl is held out (see README)
 sys.path.insert(0, str(BACKEND_DIR))
 sys.path.insert(0, str(EVAL_DIR))
 
@@ -114,10 +115,10 @@ class Question:
         return bool(self.gold)
 
 
-def load_dataset() -> tuple[dict[str, bytes], list[Question]]:
+def load_dataset(questions_file: str = DEFAULT_QUESTIONS) -> tuple[dict[str, bytes], list[Question]]:
     documents = {p.name: p.read_bytes() for p in sorted((DATASET_DIR / "documents").glob("*.txt"))}
     questions: list[Question] = []
-    for line in (DATASET_DIR / "qa.jsonl").read_text(encoding="utf-8").splitlines():
+    for line in (DATASET_DIR / questions_file).read_text(encoding="utf-8").splitlines():
         if not line.strip():
             continue
         row = json.loads(line)
@@ -140,9 +141,11 @@ def load_dataset() -> tuple[dict[str, bytes], list[Question]]:
     return documents, questions
 
 
-def dataset_fingerprint() -> str:
+def dataset_fingerprint(questions_file: str = DEFAULT_QUESTIONS) -> str:
+    """Hash of the documents and the question file in use (same value as earlier runs for qa.jsonl)."""
     h = hashlib.sha256()
-    for path in sorted(DATASET_DIR.rglob("*")):
+    files = [*(DATASET_DIR / "documents").rglob("*"), DATASET_DIR / questions_file]
+    for path in sorted(files):
         if path.is_file():
             h.update(path.relative_to(DATASET_DIR).as_posix().encode())
             h.update(path.read_bytes())
@@ -461,8 +464,8 @@ def render_report(summary: dict[str, Any]) -> str:
         "## Setup",
         "",
         f"- **Dataset:** {ds['documents']} synthetic documents ({ds['pages']} pages, {ds['words']:,} words), "
-        f"{ds['questions']} questions ({', '.join(f'{v} {k}' for k, v in ds['by_type'].items())}); "
-        f"fingerprint `{ds['fingerprint']}`.",
+        f"{ds['questions']} questions from `{ds.get('questions_file', DEFAULT_QUESTIONS)}` "
+        f"({', '.join(f'{v} {k}' for k, v in ds['by_type'].items())}); fingerprint `{ds['fingerprint']}`.",
         f"- **Environment:** Python {env['python']} on {env['platform']}, {env['cpu_count']} logical CPUs; "
         f"qdrant-client {env['packages'].get('qdrant-client')}, fastembed {env['packages'].get('fastembed')}.",
         f"- **LLM provider for agent runs:** `{summary['llm_provider']}`"
@@ -564,7 +567,12 @@ def main() -> None:
     parser.add_argument("--agent-timeout", type=float, default=300.0)
     parser.add_argument("--out", type=Path, default=EVAL_DIR / "results")
     parser.add_argument("--no-latest", action="store_true", help="do not overwrite results/LATEST.md")
+    parser.add_argument("--questions", default=DEFAULT_QUESTIONS,
+                        help="question file in evaluation/dataset/ (qa.jsonl = development set, "
+                             "qa_holdout.jsonl = held-out set)")
     args = parser.parse_args()
+    if not (DATASET_DIR / args.questions).is_file():
+        parser.error(f"no such question file: {DATASET_DIR / args.questions}")
 
     names = [n.strip() for n in args.configs.split(",") if n.strip()]
     unknown = [n for n in names if n not in CONFIGS]
@@ -576,12 +584,15 @@ def main() -> None:
     ks = sorted({int(k) for k in args.ks.split(",")})
 
     logging.disable(logging.WARNING)
-    documents, questions = load_dataset()
+    documents, questions = load_dataset(args.questions)
     texts = {n: d.decode("utf-8") for n, d in documents.items()}
     by_type: dict[str, int] = defaultdict(int)
     for q in questions:
         by_type[q.type] += 1
     stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
+    set_name = Path(args.questions).stem
+    if args.questions != DEFAULT_QUESTIONS:
+        stamp += f"-{set_name}"
     out_dir = args.out / stamp
     out_dir.mkdir(parents=True, exist_ok=True)
     summary: dict[str, Any] = {
@@ -590,7 +601,8 @@ def main() -> None:
         "environment": environment_info(),
         "dataset": {"documents": len(documents), "pages": sum(t.count("\f") + 1 for t in texts.values()),
                     "words": sum(len(t.split()) for t in texts.values()), "questions": len(questions),
-                    "by_type": dict(by_type), "fingerprint": dataset_fingerprint()},
+                    "by_type": dict(by_type), "questions_file": args.questions,
+                    "fingerprint": dataset_fingerprint(args.questions)},
         "configs": {},
     }
     retrieval_rows: list[dict[str, Any]] = []
@@ -642,7 +654,8 @@ def main() -> None:
     report = render_report(summary)
     (out_dir / "report.md").write_text(report, encoding="utf-8")
     if not args.no_latest:
-        shutil.copyfile(out_dir / "report.md", args.out / "LATEST.md")
+        latest = "LATEST.md" if args.questions == DEFAULT_QUESTIONS else f"LATEST-{set_name}.md"
+        shutil.copyfile(out_dir / "report.md", args.out / latest)
     print(f"\nWrote {out_dir}", flush=True)
 
 
