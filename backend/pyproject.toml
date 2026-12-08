@@ -1,0 +1,37 @@
+[project]
+name = "nexus-ai-backend"
+version = "1.0.0"
+description = "NEXUS AI — Autonomous Research & Knowledge Intelligence Agent (API + workers)"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --strict-markers"
+markers = [
+    "integration: tests that exercise the HTTP API end-to-end",
+    "slow: tests that load local ML models",
+]
+filterwarnings = [
+    "ignore::DeprecationWarning:pypdf.*",
+    "ignore::UserWarning:qdrant_client.*",
+]
+
+[tool.coverage.run]
+source = ["app"]
+omit = ["app/worker/*"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+extend-exclude = ["alembic/versions"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "BLE", "SIM", "RUF"]
+ignore = ["B008", "RUF001", "RUF002", "RUF003", "RUF012", "SIM108"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["app"]
+known-third-party = ["alembic"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["BLE001", "B017"]
