@@ -128,7 +128,7 @@ jobs:
           nohup celery -A app.worker.celery_app:celery_app worker --queues ingestion,research --concurrency 2 \
             --loglevel INFO > "$RUNNER_TEMP/worker.log" 2>&1 &
       - name: End-to-end smoke test
-        run: python ../scripts/smoke_test.py --base-url http://127.0.0.1:8000 --timeout 600 --rate-limit
+        run: python ../scripts/smoke_test.py --base-url http://127.0.0.1:8000 --timeout 600 --demo --rate-limit
       - name: Confirm jobs ran on the Celery worker
         run: |
           grep -E "Task nexus.ingest_document\[.*\] succeeded" "$RUNNER_TEMP/worker.log"
@@ -161,7 +161,7 @@ jobs:
       - name: Start the stack and wait until it is healthy
         run: docker compose up --detach --wait --wait-timeout 600
       - name: End-to-end smoke test through nginx
-        run: python3 scripts/smoke_test.py --base-url http://localhost:8080 --timeout 900 --web --rate-limit
+        run: python3 scripts/smoke_test.py --base-url http://localhost:8080 --timeout 900 --demo --web --rate-limit
       - name: Containers run as non-root
         run: |
           test "$(docker compose exec -T api id -u)" = "10001"

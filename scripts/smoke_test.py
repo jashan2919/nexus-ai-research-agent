@@ -15,14 +15,17 @@ It drives the public HTTP API the way a user would, and checks the results:
 7. Isolation: B gets 404 for every one of A's resources, cannot search, cite or
    delete them, and cannot continue A's conversation, both before and after B has
    documents of its own.
-8. Optional: security headers and the SPA fallback through the web server (--web),
+8. Optional: the public demo (--demo). A workspace starts without sign-up, the worker
+   indexes its sample documents, a question they cannot answer gets a clear not-found
+   (extractive engine), and other accounts cannot see the demo's documents.
+9. Optional: security headers and the SPA fallback through the web server (--web),
    and the rate limiter (--rate-limit).
 
 Afterwards it deletes what it created, unless --keep is given. The accounts remain,
 because the API has no account deletion. Exits 1 if any check fails.
 
     python scripts/smoke_test.py --base-url http://localhost:8000
-    python scripts/smoke_test.py --base-url http://localhost:8080 --web --rate-limit
+    python scripts/smoke_test.py --base-url http://localhost:8080 --demo --web --rate-limit
 """
 
 from __future__ import annotations
@@ -232,6 +235,47 @@ def wait_for_document(user: Client, doc_id: str, timeout: float) -> dict:
     raise Abort(f"document {doc_id} still {doc.get('status')!r} after {timeout:.0f}s - is a worker running?")
 
 
+def check_demo(api: Client, outsider: Client, check: Checks, timeout: float, *, extractive: bool) -> None:
+    section("Public demo")
+    info = api.get("/api/v1/auth/demo").json()
+    expected = len(info.get("documents", []))
+    if not check("the demo is offered", info.get("enabled") is True and expected > 0, f"{expected} sample documents"):
+        return
+    started = api.post("/api/v1/auth/demo")
+    user = started.json().get("user", {}) if started.status == 201 else {}
+    if not check("a demo workspace starts without sign-up",
+                 bool(user.get("is_demo")) and bool(user.get("demo_expires_at")), f"HTTP {started.status}"):
+        return
+    visitor = Client(api.base_url, started.json()["access_token"])
+    deadline, docs = time.monotonic() + timeout, []
+    while time.monotonic() < deadline:
+        docs = visitor.get("/api/v1/documents?limit=100").json()["items"]
+        if len(docs) == expected and all(d["status"] in {"indexed", "failed"} for d in docs):
+            break
+        time.sleep(1)
+    indexed = sum(d["status"] == "indexed" for d in docs)
+    check("the worker indexed every sample document", indexed == expected, f"{indexed}/{expected}")
+    own = {d["id"] for d in docs}
+    suggestion = next((q for q in info["suggested_questions"] if q["label"] == "Not in the documents"), None)
+    if suggestion is not None:
+        run = visitor.post("/api/v1/research/runs", {"question": suggestion["question"], "mode": suggestion["mode"]})
+        result = run.json() if run.status == 202 else {}
+        while result.get("status") in {"queued", "running"} and time.monotonic() < deadline:
+            time.sleep(1)
+            result = visitor.get(f"/api/v1/research/runs/{result['id']}").json()
+        answer = result.get("answer_markdown") or ""
+        check("a demo question completes", result.get("status") == "completed", str(result.get("status")))
+        if extractive:
+            check("a question the samples cannot answer gets a clear not-found",
+                  "No direct answer in the documents" in answer and result.get("confidence") == "low",
+                  f"confidence={result.get('confidence')}")
+        cited = result.get("citations", [])
+        check("demo citations point at the workspace's own documents",
+              all(c["document_id"] in own for c in cited), f"{len(cited)} citations")
+    check("other accounts cannot see the demo's documents",
+          bool(docs) and all(outsider.get(f"/api/v1/documents/{d['id']}").status == 404 for d in docs[:3]))
+
+
 def run_smoke(args: argparse.Namespace) -> Checks:
     check = Checks()
     api = Client(args.base_url)
@@ -353,6 +397,9 @@ def run_smoke(args: argparse.Namespace) -> Checks:
           and bob.delete(f"/api/v1/reports/{report_id}").status == 404)
     check("A's document is untouched", alice.get(f"/api/v1/documents/{doc_id}").status == 200)
 
+    if args.demo:
+        check_demo(api, alice, check, args.timeout, extractive=ready.get("llm_provider") == "demo")
+
     if args.web:
         section("Web server")
         page = api.get("/", timeout=15)
@@ -395,6 +442,7 @@ def main() -> int:
     parser.add_argument("--base-url", default="http://localhost:8000", help="API or web server origin")
     parser.add_argument("--timeout", type=float, default=600, help="seconds to wait for readiness, indexing and runs")
     parser.add_argument("--web", action="store_true", help="also check the web server: SPA, headers, proxy")
+    parser.add_argument("--demo", action="store_true", help="also start a public demo workspace and query it")
     parser.add_argument("--rate-limit", action="store_true", help="also check that logins get throttled (run last)")
     parser.add_argument("--keep", action="store_true", help="keep the documents, run and report it created")
     args = parser.parse_args()

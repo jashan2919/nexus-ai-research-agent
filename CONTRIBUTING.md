@@ -28,7 +28,51 @@ npm run build
 backend/.venv/Scripts/python -m pytest evaluation/tests -o addopts=""
 ```
 
-All of these must pass. CI is not configured in this repository, so run them locally.
+All of these must pass. CI (`.github/workflows/ci.yml`) runs them on every push and pull request.
+It also runs:
+
+- the suite against PostgreSQL, a Qdrant server and Redis;
+- an end-to-end smoke test of a running API and Celery worker;
+- a Docker Compose build and smoke test;
+- the diagram render.
+
+### Running the tests against real services
+
+By default the tests use SQLite, an in-memory Qdrant and inline jobs. To exercise the production
+backends, point the suite at running servers:
+
+```bash
+export NEXUS_TEST_DATABASE_URL=postgresql+psycopg://user:password@localhost:5432/postgres  # a role that may CREATE DATABASE
+export NEXUS_TEST_QDRANT_URL=http://localhost:6333
+export NEXUS_TEST_REDIS_URL=redis://localhost:6379/15
+.venv/Scripts/python -m pytest
+```
+
+- **PostgreSQL:** each test gets a fresh `nexus_test_<random>` database, which is dropped afterwards.
+- **Qdrant:** collections get a random prefix and are deleted afterwards.
+- **Redis:** the tests in `tests/integration/test_external_services.py` need `NEXUS_TEST_REDIS_URL` and
+  are skipped without it.
+
+### Smoke-testing a running deployment
+
+`scripts/smoke_test.py` checks a live stack through its public API, using only the Python standard
+library. It:
+
+- checks readiness;
+- registers two accounts and uploads a two-page PDF;
+- follows a research run over SSE;
+- checks that citations match real chunks and pages;
+- creates a report;
+- checks cross-account isolation;
+- optionally (`--demo`) starts a public demo workspace and queries it;
+- optionally checks the security headers and rate limiting.
+
+```bash
+python scripts/smoke_test.py --base-url http://localhost:8080 --demo --web --rate-limit
+```
+
+`--rate-limit` makes enough failed sign-ins to trigger a 429, so don't point it at a deployment
+whose limits other people depend on.
 
 If your change touches retrieval, chunking, the agent, the reasoning engines or verification, also run
 the evaluation and compare it with the latest report:
