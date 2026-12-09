@@ -253,3 +253,18 @@ def test_summary_reads_to_the_end_of_a_long_document(client, user, container, mo
 RUSSIAN_DOC = ("Годовой отчёт станции Северная.\n\n"
                "В 2024 году станция экспортировала в сеть 96 400 МВт·ч электроэнергии.\n\n"
                "Персонал станции насчитывает 46 инженеров, работающих посменно.")
+
+
+def test_non_english_document_is_searchable_and_answerable(client, user, container):  # type: ignore[no-untyped-def]
+    """Word-based steps (BM25, support checks) used to see only [A-Za-z0-9]: Cyrillic text had no terms."""
+    doc = upload(client, user["headers"], "otchet_severnaya.txt", RUSSIAN_DOC.encode("utf-8"))
+    wait_for_jobs(container)
+    hits = client.post("/api/v1/search", headers=user["headers"],
+                       json={"query": "экспортировала электроэнергии", "mode": "keyword", "top_k": 3}).json()
+    assert hits["results"] and hits["results"][0]["document_id"] == doc["id"]
+    assert "экспортировала" in hits["results"][0]["text"]
+    question = "Сколько электроэнергии станция экспортировала в 2024 году?"
+    run = _run(client, user["headers"], container, question=question, document_ids=[doc["id"]])
+    assert run["status"] == "completed", run["error_message"]
+    assert "96 400" in run["answer_markdown"]
+    assert "No direct answer" not in run["answer_markdown"]

@@ -8,13 +8,31 @@ signals agree with each other.
 from __future__ import annotations
 
 import re
+import unicodedata
 from functools import lru_cache
 
-_WORD_RE = re.compile(r"[A-Za-z0-9]+(?:['’][A-Za-z]+)?")
-_TOKEN_ESTIMATE_RE = re.compile(r"\w+|[^\w\s]", re.UNICODE)
-# Sentence boundary: punctuation followed by whitespace and an uppercase/quote/digit start,
-# or a blank line. Avoids splitting on common abbreviations / decimals.
-_SENT_BOUNDARY_RE = re.compile(r"(?<=[.!?])[\"')\]]?\s+(?=[\"'(\[]?[A-Z0-9])|\n\s*\n")
+# Scripts written without spaces between words: Hiragana/Katakana, CJK ideographs, Hangul syllables.
+_CJK = "぀-ヿ㐀-䶿一-鿿가-힯豈-﫿"
+_CJK_RUN_RE = re.compile(f"[{_CJK}]+")
+# Letters and digits of any script ([^\W_] is \w without the underscore), with an optional "'s"/"'t" tail.
+_WORD_RE = re.compile(f"[{_CJK}]+|[^\\W_{_CJK}]+(?:['’][^\\W_{_CJK}]+)?")
+# One estimated token per CJK character; otherwise one per word piece or punctuation mark.
+_TOKEN_ESTIMATE_RE = re.compile(f"[{_CJK}]|[^\\W{_CJK}]+|[^\\w\\s]")
+# Capitals (and digits) that can open a sentence: Latin, Latin-1, Latin Extended-A, Greek, Cyrillic.
+_UPPER = "A-Z0-9À-ÖØ-ÞĀ-ſΑ-ΩЀ-Я"
+_CLOSERS = "\"')\\]”’»"
+_OPENERS = "\"'(\\[“‘«"
+_CJK_STOPS, _CJK_CLOSERS = "。！？", "」』”’）"
+# Sentence boundary, one of:
+#  * . ! ? (plus any closing quote or bracket, which stays with its sentence) then whitespace and a
+#    capital, opening quote, digit or CJK character;
+#  * a CJK full stop, exclamation or question mark, where no space follows (after any closing bracket);
+#  * a blank line.
+# Abbreviations and list markers are handled in split_sentences.
+_SENT_BOUNDARY_RE = re.compile(
+    f"(?:(?<=[.!?])|(?<=[.!?][{_CLOSERS}]))\\s+(?=[{_OPENERS}]?[{_UPPER}{_CJK}])"
+    f"|(?:(?<=[{_CJK_STOPS}])|(?<=[{_CJK_STOPS}][{_CJK_CLOSERS}]))(?![{_CJK_CLOSERS}])"
+    "|\\n\\s*\\n")
 _ENUMERATOR_RE = re.compile(r"^\(?(?:\d{1,3}|[a-z]|[ivx]{1,4})[.)]$", re.I)
 _ABBREVIATIONS = {"e.g", "i.e", "etc", "vs", "dr", "mr", "mrs", "ms", "prof", "inc", "ltd", "fig", "no", "approx"}
 
@@ -66,11 +84,23 @@ def stem(word: str) -> str:
 def words(text: str) -> list[str]:
     """Lower-cased word tokens. A possessive "'s" is dropped so "plant's" matches "plant";
     other contractions ("don't", "aren't") are kept whole."""
-    out = []
+    out: list[str] = []
     for w in _WORD_RE.findall(text):
-        w = w.lower().replace("’", "'")
+        if _CJK_RUN_RE.fullmatch(w):
+            # No spaces between words: index overlapping character pairs, the usual unit for search.
+            out.extend([w] if len(w) == 1 else [w[i:i + 2] for i in range(len(w) - 1)])
+            continue
+        w = _fold(w)
         out.append(w[:-2] if w.endswith("'s") and len(w) > 3 else w)
     return out
+
+
+def _fold(word: str) -> str:
+    """Case-fold and drop accents, so "Zürich" matches "Zurich" and "Straße" matches "strasse"."""
+    word = word.casefold().replace("\u2019", "'")
+    if word.isascii():
+        return word
+    return "".join(c for c in unicodedata.normalize("NFKD", word) if not unicodedata.combining(c))
 
 
 def content_terms(text: str) -> list[str]:
