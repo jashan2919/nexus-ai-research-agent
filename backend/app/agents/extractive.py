@@ -282,6 +282,73 @@ def _evidence_sentences(text: str) -> list[str]:
     return out
 
 
+# --- Front matter -----------------------------------------------------------------------------
+# A byline ("Prepared by the Helios Ridge Energy Ltd. operations office."), a note on the document
+# itself ("This report was written for the board.") or a letterhead line under the title ("Eastmarch
+# Municipal Utilities, Procurement Committee Briefing.") repeats the names a question uses to say
+# which document it means, so it matched questions it does not answer: asked for a chief executive
+# the document never names, the engine quoted the byline. Such sentences are neither quoted nor
+# counted as support, unless the question asks who wrote or issued the document.
+_BYLINE_VERBS = r"(?:prepared|written|authored|compiled|produced|issued|published|submitted|commissioned)"
+_BYLINE_RE = re.compile(
+    rf"^(?:(?:[\w'’-]+\s+){{0,3}}(?:document|report|briefing|brief|memo|memorandum|paper|study|letter|notice)\s+"
+    rf"(?:(?:was|is|has\s+been)\s+)?)?{_BYLINE_VERBS}\s+(?:by|for|on\s+behalf\s+of)\b", re.I)
+_BYLINE_MAX_WORDS = 25  # a byline is short; a long sentence opening "Prepared for ..." is a statement
+_AUTHORSHIP_RE = re.compile(
+    rf"\b(?:authors?|authorship|by\s+whom|{_BYLINE_VERBS}\s+by|(?:who|which\s+[\w-]+(?:\s+[\w-]+)?)\s+"
+    r"(?:prepared|wrote|authored|compiled|produced|issued|published|submitted|commissioned))\b", re.I)
+_LEAD_PARAGRAPHS = 2  # body paragraphs after the title where a letterhead line may sit
+
+
+def _is_byline(sentence: str) -> bool:
+    return len(sentence.split()) <= _BYLINE_MAX_WORDS and bool(_BYLINE_RE.match(sentence))
+
+
+def _is_label(sentence: str) -> bool:
+    """A title-cased line ending in a full stop: a letterhead or subtitle, not a statement."""
+    core = sentence.rstrip(".").strip()
+    # is_heading also accepts numbered headings ("3 Results"); a sentence opening with a figure
+    # ("412 patients were randomised.") is a statement, so the line must open with a capital letter.
+    return sentence.endswith(".") and core[:1].isupper() and len(core.split()) >= 2 and is_heading(core)
+
+
+def _front_matter(chunk) -> list[str]:  # type: ignore[no-untyped-def]
+    """Sentences of a chunk that describe the document instead of stating anything: bylines
+    anywhere, and letterhead lines in the first body paragraphs of the document's first chunk,
+    before its first section heading. A title-cased sentence elsewhere ("Board members: Jane Doe,
+    John Smith.") may well be an answer, so only that lead block is checked for those.
+    Returned whitespace-collapsed, as _paragraphs writes them."""
+    out: list[str] = []
+    lead = _LEAD_PARAGRAPHS if chunk.chunk_index == 0 else 0
+    body_seen = False
+    for paragraph in re.split(r"\n\s*\n", chunk.text):
+        lines = [line.strip() for line in paragraph.split("\n") if line.strip()]
+        if not lines:
+            continue
+        if all(is_heading(line) for line in lines):
+            if body_seen:
+                lead = 0  # the first section heading after the title ends the lead block
+            continue
+        body_seen = True
+        for sent in sentences(_drop_heading_lines(paragraph)):
+            cleaned = _clean_sentence(sent)
+            if _is_byline(cleaned) or (lead and _is_label(cleaned)):
+                out.append(" ".join(sent.split()))
+        lead = max(lead - 1, 0)
+    return out
+
+
+def _without(paragraphs: list[str], drop: list[str]) -> list[str]:
+    """``paragraphs`` with the sentences in ``drop`` removed; paragraphs left empty are dropped."""
+    out: list[str] = []
+    for p in paragraphs:
+        for sent in drop:
+            p = p.replace(sent, " ")
+        if p := " ".join(p.split()):
+            out.append(p)
+    return out
+
+
 def _jaccard(a: set[str], b: set[str]) -> float:
     return len(a & b) / len(a | b) if a and b else 0.0
 
@@ -297,6 +364,35 @@ class ExtractiveReasoningEngine:
         self._embedder = embedder if embedder is not None and embedder.is_semantic else None
         self._vectors: dict[str, list[float]] = {}
         self._paragraph_cache: dict[str, list[str]] = {}
+        self._front_cache: dict[str, tuple[list[str], set[str]]] = {}
+        self._body_cache: dict[str, list[str]] = {}
+        # Set per question by synthesize(): bylines answer "who prepared the report?" (see _front_matter).
+        self._quote_front_matter = False
+
+    def _front(self, chunk) -> tuple[list[str], set[str]]:  # type: ignore[no-untyped-def]
+        """The chunk's front-matter sentences, as written in its paragraphs and as quoted (cleaned)."""
+        found = self._front_cache.get(chunk.chunk_id)
+        if found is None:
+            raw = _front_matter(chunk)
+            found = self._front_cache[chunk.chunk_id] = (raw, {_clean_sentence(s) for s in raw})
+        return found
+
+    def _is_front_matter(self, sentence: str, item: EvidenceItem) -> bool:
+        return not self._quote_front_matter and sentence in self._front(item.chunk)[1]
+
+    def _paragraphs_of(self, item: EvidenceItem) -> list[str]:
+        """The paragraphs of the item's chunk, without its front matter unless the question asks for it."""
+        key = item.chunk.chunk_id
+        paragraphs = self._paragraph_cache.get(key)
+        if paragraphs is None:
+            paragraphs = self._paragraph_cache[key] = _paragraphs(item.chunk.text)
+        if self._quote_front_matter:
+            return paragraphs
+        body = self._body_cache.get(key)
+        if body is None:
+            raw = self._front(item.chunk)[0]
+            body = self._body_cache[key] = _without(paragraphs, raw) if raw else paragraphs
+        return body
 
     def _semantic_scores(self, query: str, texts: list[str]) -> list[float] | None:
         """Query-sentence cosine similarity, min-max scaled to 0..1 within this candidate set."""
@@ -405,10 +501,7 @@ class ExtractiveReasoningEngine:
     # ------------------------------------------------------------- sentence picking
     def _paragraph_of(self, sentence: str, item: EvidenceItem) -> str:
         """The paragraph of the source chunk a quoted sentence comes from (the sentence itself if not found)."""
-        paragraphs = self._paragraph_cache.get(item.chunk.chunk_id)
-        if paragraphs is None:
-            paragraphs = self._paragraph_cache[item.chunk.chunk_id] = _paragraphs(item.chunk.text)
-        return next((p for p in paragraphs if sentence in p), sentence)
+        return next((p for p in self._paragraphs_of(item) if sentence in p), sentence)
 
     def _rank_sentences(self, query: str, items: list[EvidenceItem], *, prefer_figures: bool = False,
                         focus: _Focus | None = None,
@@ -421,7 +514,7 @@ class ExtractiveReasoningEngine:
         total = sum(weight.values()) or 1.0
         max_score = max((i.score for i in items), default=1.0) or 1.0
         candidates = [(sent, item, terms) for item in items for sent in _evidence_sentences(item.text)
-                      if len(terms := set(content_terms(sent))) >= 3]
+                      if len(terms := set(content_terms(sent))) >= 3 and not self._is_front_matter(sent, item)]
         # The embedding query drops naming words entirely: embedded, "annual report" makes a
         # title page or byline look like the closest match to any question about the report.
         embed_query = " ".join(w for w in words(query) if stem(w) not in naming) or query
@@ -484,7 +577,7 @@ class ExtractiveReasoningEngine:
         by_ref = {i.ref: i for i in items}
         paragraphs: dict[str, set[str]] = {}
         for item in items:
-            for p in self._paragraph_cache.get(item.chunk.chunk_id) or _paragraphs(item.chunk.text):
+            for p in self._paragraphs_of(item):
                 paragraphs.setdefault(p, set(content_terms(p)))
         best = max((focus.coverage(t) for t in paragraphs.values()), default=0.0)
         if best < SUPPORT_THRESHOLD:
@@ -511,16 +604,14 @@ class ExtractiveReasoningEngine:
         for item in evidence:
             if item.chunk.document_id in out:
                 continue
-            paragraphs = self._paragraph_cache.get(item.chunk.chunk_id)
-            if paragraphs is None:
-                paragraphs = self._paragraph_cache[item.chunk.chunk_id] = _paragraphs(item.chunk.text)
-            if any(focus.coverage(set(content_terms(p))) >= SUPPORT_THRESHOLD for p in paragraphs):
+            if any(focus.coverage(set(content_terms(p))) >= SUPPORT_THRESHOLD for p in self._paragraphs_of(item)):
                 out.add(item.chunk.document_id)
         return out
 
     # ---------------------------------------------------------------- synthesis
     def synthesize(self, question: str, plan: ResearchPlan, evidence: list[EvidenceItem], *, mode: str,
                    comparison: ComparisonResult | None, summary: SummaryResult | None) -> SynthesizedAnswer:
+        self._quote_front_matter = bool(_AUTHORSHIP_RE.search(question))
         used: list[set[str]] = []
         sections: list[tuple[PlannedSubtask, list[tuple[str, int]]]] = []
         coverages: list[float] = []
@@ -747,8 +838,9 @@ class ExtractiveReasoningEngine:
         doc_freq: Counter[str] = Counter()
         candidates: list[tuple[str, EvidenceItem, set[str]]] = []
         for item in evidence:
+            front = self._front(item.chunk)[1]  # a byline or letterhead line says nothing about the content
             for sent in _evidence_sentences(item.text):
-                if len(seen_in[sent.lower()]) > 1:
+                if len(seen_in[sent.lower()]) > 1 or sent in front:
                     continue
                 terms = set(content_terms(sent))
                 if len(terms) >= 4:
