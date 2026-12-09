@@ -221,3 +221,35 @@ def test_sse_stream_holds_no_pooled_connection(client, user, container, corpus, 
     other = register(client, "eve@example.com")
     assert client.get(f"/api/v1/research/runs/{run['id']}/events",
                       headers=auth_headers(other["access_token"])).status_code == 404
+
+
+def test_summary_reads_to_the_end_of_a_long_document(client, user, container, monkeypatch):  # type: ignore[no-untyped-def]
+    from app.agents.extractive import ExtractiveReasoningEngine
+
+    sections = [f"Section {i}. The Orrin plant logged milestone {i} with output figure {1000 + i} MWh this phase, "
+                f"and the engineering team recorded detail number {i} about turbine maintenance and staffing."
+                for i in range(1, 41)]
+    doc = upload(client, user["headers"], "orrin_long_report.txt", "\n\n".join(sections).encode())
+    wait_for_jobs(container)
+    with session_factory()() as db:
+        last_chunk = max(c.chunk_index for c in db.scalars(select(Chunk).where(Chunk.document_id == doc["id"])))
+    assert last_chunk >= 10  # long enough that sampling matters
+
+    received: list[int] = []
+    original = ExtractiveReasoningEngine.summarize
+
+    def spy(self, evidence, focus, length):  # type: ignore[no-untyped-def]
+        received.extend(e.chunk.chunk_index for e in evidence if e.chunk.document_id == doc["id"])
+        return original(self, evidence, focus, length)
+
+    monkeypatch.setattr(ExtractiveReasoningEngine, "summarize", spy)
+    run = _run(client, user["headers"], container, question="Summarize the Orrin long report",
+               mode="summarize", document_ids=[doc["id"]])
+    assert run["status"] == "completed", run["error_message"]
+    assert received and max(received) >= last_chunk - 1, (received, last_chunk)
+    assert min(received) == 0
+
+
+RUSSIAN_DOC = ("Годовой отчёт станции Северная.\n\n"
+               "В 2024 году станция экспортировала в сеть 96 400 МВт·ч электроэнергии.\n\n"
+               "Персонал станции насчитывает 46 инженеров, работающих посменно.")
