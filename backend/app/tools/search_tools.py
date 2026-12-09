@@ -7,6 +7,7 @@ from typing import Any, ClassVar
 
 from pydantic import BaseModel, Field
 
+from app.agents.evidence import relevance
 from app.core.config import SearchMode
 from app.database.session import session_factory
 from app.rag.compression import compress
@@ -69,8 +70,9 @@ class _BaseSearchTool(Tool[SearchInput, SearchOutput]):
         budget = max(400, ctx.container.settings.context_token_budget // 2)
         compressed = compress(args.query, result.chunks, budget, enabled=ctx.compress)
         hits: list[SearchHit] = []
+        scale = relevance(result.chunks)
         for ev in compressed.evidence:
-            item = ctx.pool.add(ev.chunk, ev.text, ctx.current_subtask, args.query)
+            item = ctx.pool.add(ev.chunk, ev.text, ctx.current_subtask, args.query, scale[ev.chunk.chunk_id])
             c = ev.chunk
             hits.append(SearchHit(ref=item.ref, chunk_id=c.chunk_id, document_id=c.document_id,
                                   document_name=c.document_name, page_start=c.page_start, page_end=c.page_end,

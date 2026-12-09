@@ -8,6 +8,7 @@ page range, character offsets). Unknown numbers are stripped and reported.
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -21,6 +22,24 @@ _MARKER_RE = re.compile(r"\[(\d{1,3}(?:\s*[,;]\s*\d{1,3})*)\]")
 # A source's own footnote markers ("... in 2024 [2].", "[3-5]"). In an answer or a prompt they would
 # read as references to *our* evidence numbers, so they are removed wherever source text is quoted.
 _SOURCE_MARKER_RE = re.compile(r"[ \t]*\[\d{1,3}(?:\s*[,;–-]\s*\d{1,3})*\]")
+
+
+# Score given to passages sampled for a summary overview rather than retrieved for a query: lowest
+# priority, so they only fill budget left over after retrieved evidence.
+OVERVIEW_SCORE = 0.0
+
+
+def relevance(chunks: Sequence[RetrievedChunk]) -> dict[str, float]:
+    """Each chunk's score on one 0-1 scale, so evidence from different searches can be ranked together.
+
+    Both rerankers already score 0-1. Without reranking the raw scores differ by orders of magnitude
+    between modes (hybrid RRF around 0.03, semantic cosine around 0.3, keyword BM25 above 1), so each
+    result set is scaled by its own best score.
+    """
+    if all(c.rerank_score is not None for c in chunks):
+        return {c.chunk_id: float(c.rerank_score or 0.0) for c in chunks}
+    top = max((c.fused_score for c in chunks), default=0.0)
+    return {c.chunk_id: max(0.0, c.fused_score / top) if top > 0 else 0.0 for c in chunks}
 
 
 def strip_source_markers(text: str) -> str:
@@ -51,13 +70,17 @@ class EvidencePool:
     def __len__(self) -> int:
         return len(self._items)
 
-    def add(self, chunk: RetrievedChunk, text: str, subtask_id: str | None, query: str) -> EvidenceItem:
+    def add(self, chunk: RetrievedChunk, text: str, subtask_id: str | None, query: str,
+            score: float | None = None) -> EvidenceItem:
+        """Add or merge a chunk. Pass ``score`` from :func:`relevance` so scores from different
+        searches share one scale; it defaults to the chunk's own score."""
+        score = chunk.score if score is None else score
         item = self._items.get(chunk.chunk_id)
         if item is None:
-            item = EvidenceItem(len(self._items) + 1, chunk, text, chunk.score)
+            item = EvidenceItem(len(self._items) + 1, chunk, text, score)
             self._items[chunk.chunk_id] = item
         else:
-            item.score = max(item.score, chunk.score)
+            item.score = max(item.score, score)
             if len(text) > len(item.text):
                 item.text = text
         if subtask_id:

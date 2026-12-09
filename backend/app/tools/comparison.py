@@ -6,6 +6,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from app.agents.evidence import relevance
 from app.agents.schemas import ComparisonResult
 from app.database.session import session_factory
 from app.rag.compression import compress
@@ -55,8 +56,9 @@ class DocumentComparisonTool(Tool[ComparisonInput, ComparisonOutput]):
                     result = ctx.container.retriever.search(db, RetrievalQuery(
                         query=q, owner_id=ctx.owner_id, mode="hybrid", top_k=args.per_document_k,
                         document_ids=[doc_id], collection_id=None, rerank=ctx.rerank))
+                    scale = relevance(result.chunks)
                     for ev in compress(q, result.chunks, budget, enabled=ctx.compress).evidence:
-                        item = ctx.pool.add(ev.chunk, ev.text, ctx.current_subtask, q)
+                        item = ctx.pool.add(ev.chunk, ev.text, ctx.current_subtask, q, scale[ev.chunk.chunk_id])
                         if item.chunk.chunk_id not in seen:
                             seen.add(item.chunk.chunk_id)
                             evidence_by_doc[doc_id].append(item)

@@ -12,7 +12,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
-from app.agents.evidence import EvidenceItem
+from app.agents.evidence import OVERVIEW_SCORE, EvidenceItem, relevance
 from app.agents.schemas import SummaryResult
 from app.database.session import session_factory
 from app.models import Chunk, Document, DocumentStatus
@@ -111,15 +111,17 @@ class SummarizationTool(Tool[SummarizationInput, SummarizationOutput]):
                                         collection_id=chunk.collection_id, chunk_index=chunk.chunk_index,
                                         text=chunk.text, page_start=chunk.page_start, page_end=chunk.page_end,
                                         char_start=chunk.char_start, char_end=chunk.char_end, section=chunk.section,
-                                        injection_flag=chunk.injection_flag, fused_score=0.5)
+                                        injection_flag=chunk.injection_flag, fused_score=OVERVIEW_SCORE)
                     overview.setdefault(doc_id, []).append(
-                        ctx.pool.add(rc, rc.text, ctx.current_subtask, "document overview"))
+                        ctx.pool.add(rc, rc.text, ctx.current_subtask, "document overview", OVERVIEW_SCORE))
             if args.focus:
                 result = ctx.container.retriever.search(db, RetrievalQuery(
                     query=args.focus, owner_id=ctx.owner_id, mode="hybrid", top_k=4, document_ids=doc_ids,
                     rerank=ctx.rerank))
+                scale = relevance(result.chunks)
                 for ev in compress(args.focus, result.chunks, budget // 3, enabled=ctx.compress).evidence:
-                    focus_items.append(ctx.pool.add(ev.chunk, ev.text, ctx.current_subtask, args.focus))
+                    focus_items.append(ctx.pool.add(ev.chunk, ev.text, ctx.current_subtask, args.focus,
+                                                    scale[ev.chunk.chunk_id]))
         unique = fit_budget(overview, focus_items, budget)
         if not unique:
             raise ToolError("The selected documents have no indexed content")
