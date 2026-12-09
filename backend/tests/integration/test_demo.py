@@ -159,3 +159,13 @@ def test_research_mode_facets_stay_on_the_question_subject(client, container) ->
     cited = {names[c["document_id"]] for c in run["citations"]}
     assert cited == {"ntx401_phase2_trial_summary.txt"}, cited
     assert run["confidence"] != "high"  # one document: nothing corroborates it
+
+
+def test_the_expiry_time_always_carries_its_timezone(client) -> None:  # type: ignore[no-untyped-def]
+    # SQLite drops tzinfo. /auth/me then sent "2026-12-09T17:16:35" without an offset, which a browser
+    # reads as local time: in India the banner showed a time 5.5 hours early and "(expired)".
+    started = _start(client)
+    me = client.get("/api/v1/auth/me", headers=auth_headers(started["access_token"])).json()
+    expires = datetime.fromisoformat(me["demo_expires_at"])
+    assert expires.utcoffset() == timedelta(0)
+    assert expires == datetime.fromisoformat(started["user"]["demo_expires_at"])

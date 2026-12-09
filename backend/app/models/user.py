@@ -3,10 +3,10 @@ from __future__ import annotations
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, false
+from sqlalchemy import Boolean, ForeignKey, Integer, String, false
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.database.base import Base, IdMixin, TimestampMixin
+from app.database.base import Base, IdMixin, TimestampMixin, UTCDateTime
 
 if TYPE_CHECKING:
     from app.models.collection import Collection
@@ -21,7 +21,9 @@ class User(IdMixin, TimestampMixin, Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     # Temporary public-demo workspaces: deleted with all their data once demo_expires_at has passed.
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False, index=True)
-    demo_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # UTCDateTime like every other timestamp: SQLite drops tzinfo, and the API then sent a time
+    # without an offset, which browsers read as local time.
+    demo_expires_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
 
     settings: Mapped[UserSettings | None] = relationship(
         back_populates="user", uselist=False, cascade="all, delete-orphan"
