@@ -56,6 +56,12 @@ class Settings(BaseSettings):
     rate_limit_upload_per_minute: int = 30
     rate_limit_research_per_minute: int = 20
     rate_limit_default_per_minute: int = 240
+    rate_limit_demo_per_minute: int = 3
+
+    # --- Public demo: "Try the demo" creates a temporary, isolated workspace with sample documents
+    demo_enabled: bool = True
+    demo_ttl_minutes: int = Field(default=240, ge=10, le=60 * 24 * 7)  # the workspace and its token expire
+    demo_max_active: int = Field(default=50, ge=1, le=10_000)  # concurrent demo workspaces
 
     # --- Storage -----------------------------------------------------------
     data_dir: Path = DEFAULT_DATA_DIR

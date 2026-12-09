@@ -1,0 +1,34 @@
+Post-Incident Review: Customer Portal Credential-Stuffing Attack (INC-2024-0917)
+
+Ardent Logistics Security Engineering. Classification: Internal. Synthetic document authored for the NEXUS AI evaluation set; all names and figures are fictional.
+
+Summary
+
+On 17 September 2024 an attacker used credentials leaked from unrelated third-party breaches to attempt logins on the Ardent customer shipping portal. Over a period of 31 hours the attacker made approximately 2.4 million login attempts from around 18,000 IP addresses. 1,312 customer accounts were successfully accessed. No payment card data was exposed because card details are stored by the payment processor, not by Ardent.
+
+Timeline
+
+17 September, 02:10 UTC: Login failure rate begins rising above the normal baseline.
+17 September, 08:45 UTC: The on-call engineer receives an alert for elevated authentication errors.
+17 September, 11:30 UTC: Incident declared; rate limiting per IP address is tightened.
+18 September, 09:20 UTC: Attack traffic stops after a CAPTCHA challenge is enabled for all logins.
+18 September, 16:00 UTC: Password resets forced for all 1,312 affected accounts.
+
+Root Cause
+
+The customer portal did not support multi-factor authentication and relied solely on per-IP rate limits, which were ineffective against a widely distributed botnet. Detection was delayed by more than six hours because the alert threshold for authentication failures had been set at five times the normal baseline.
+
+Customer Impact
+
+Attackers viewed shipment histories and delivery addresses for the affected accounts. In 27 cases the attacker changed the delivery address of a pending shipment; all 27 shipments were intercepted before delivery. Affected customers were notified by email within 72 hours, and the incident was reported to the data protection authority on 19 September.
+
+Remediation Actions
+
+1. Multi-factor authentication was made available to all portal users in October 2024 and became mandatory for business accounts on 1 December 2024.
+2. Login protection now uses device fingerprinting and credential-breach screening in addition to rate limits.
+3. The authentication alert threshold was lowered to two times the baseline.
+4. Changes to delivery addresses now require re-authentication.
+
+Lessons Learned
+
+Per-IP controls alone do not stop distributed credential stuffing. Monitoring thresholds must be reviewed whenever traffic patterns change.

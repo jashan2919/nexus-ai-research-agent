@@ -21,6 +21,8 @@ interface AuthContextValue {
   ready: boolean;
   login: (email: string, password: string) => Promise<void>;
   register: (email: string, password: string, fullName: string) => Promise<void>;
+  /** Start a temporary demo workspace with sample documents: no sign-up, no API key. */
+  startDemo: () => Promise<void>;
   logout: (reason?: string) => void;
   notice: string | null;
   clearNotice: () => void;
@@ -91,7 +93,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       })
       .catch(() => undefined)
       .finally(() => !cancelled && setReady(true));
-    const timer = setTimeout(() => logout("Your session expired. Please sign in again."), Math.max(0, session.expiresAt - Date.now()));
+    const reason = session.user.is_demo ? "Your demo workspace has expired and was deleted." : "Your session expired. Please sign in again.";
+    const timer = setTimeout(() => logout(reason), Math.max(0, session.expiresAt - Date.now()));
     return () => {
       cancelled = true;
       clearTimeout(timer);
@@ -105,6 +108,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       ready,
       login: async (email, password) => accept(await api.auth.login(email, password)),
       register: async (email, password, fullName) => accept(await api.auth.register(email, password, fullName)),
+      startDemo: async () => accept(await api.auth.startDemo()),
       logout,
       notice,
       clearNotice: () => setNotice(null),

@@ -48,10 +48,11 @@ def validate_password_strength(password: str, min_length: int) -> list[str]:
     return problems
 
 
-def create_access_token(subject: str, settings: Settings, extra: dict[str, Any] | None = None) -> tuple[str, int]:
+def create_access_token(subject: str, settings: Settings, extra: dict[str, Any] | None = None, *,
+                        expires_minutes: int | None = None) -> tuple[str, int]:
     """Create a signed JWT. Returns ``(token, expires_in_seconds)``."""
     now = datetime.now(UTC)
-    expires = timedelta(minutes=settings.access_token_expire_minutes)
+    expires = timedelta(minutes=expires_minutes or settings.access_token_expire_minutes)
     claims: dict[str, Any] = {
         "sub": subject,
         "iat": now,

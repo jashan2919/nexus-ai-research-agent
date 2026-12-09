@@ -70,6 +70,7 @@ Limits apply per user (or per client IP before sign-in) and per minute:
 | Bucket | Default | Setting |
 |---|---|---|
 | `POST /auth/register`, `POST /auth/login` | 10 | `RATE_LIMIT_AUTH_PER_MINUTE` |
+| `POST /auth/demo` | 3 | `RATE_LIMIT_DEMO_PER_MINUTE` |
 | `POST /documents` | 30 | `RATE_LIMIT_UPLOAD_PER_MINUTE` |
 | `POST /research/runs` | 20 | `RATE_LIMIT_RESEARCH_PER_MINUTE` |
 | `POST /search` | 240 | `RATE_LIMIT_DEFAULT_PER_MINUTE` |
@@ -87,6 +88,8 @@ List endpoints take `limit` and `offset`. `GET /documents` also returns `total`.
 | POST | `/auth/register` | Create an account and receive a token (201) |
 | POST | `/auth/login` | Exchange credentials for a token |
 | GET | `/auth/me` | Current user |
+| GET | `/auth/demo` | Whether the public demo is on, its lifetime, sample documents and suggested questions |
+| POST | `/auth/demo` | Start a temporary demo workspace with sample documents and receive its token (201) |
 | GET, POST | `/collections` | List collections with document counts / create one |
 | PATCH, DELETE | `/collections/{id}` | Rename, describe or recolour / delete (its documents are kept, unassigned) |
 | POST | `/documents` | Upload PDF, DOCX or TXT (multipart); queued for indexing (202) |
@@ -127,12 +130,28 @@ login returns 200 with the same body:
   "access_token": "eyJhbGciOiJIUzI1NiIs…",
   "token_type": "bearer",
   "expires_in": 7200,
-  "user": { "id": "b187b8ab-…", "email": "you@example.com", "full_name": "You", "created_at": "2026-12-08T14:57:11.298004Z" }
+  "user": { "id": "b187b8ab-…", "email": "you@example.com", "full_name": "You", "created_at": "2026-12-08T14:57:11.298004Z",
+            "is_demo": false, "demo_expires_at": null }
 }
 ```
 
 A wrong password returns 401 with `{"error": {"code": "unauthenticated", "message": "Incorrect email or password", …}}`.
 The same message is used whether or not the email exists.
+
+**Or start a demo workspace.** `POST /auth/demo` takes no body. It returns 201 with the same token
+body for a new, isolated account (`"is_demo": true`, `"demo_expires_at"` set) whose sample documents
+are already queued for indexing. Its token expires with the workspace (`DEMO_TTL_MINUTES`). After that,
+every request returns 401 and the workspace is deleted. Other responses:
+
+- 404 when the server has `DEMO_ENABLED=false`;
+- 503 when `DEMO_MAX_ACTIVE` workspaces are in use;
+- 429 beyond `RATE_LIMIT_DEMO_PER_MINUTE`.
+
+See [DEMO.md](DEMO.md).
+
+```bash
+curl -s -X POST http://localhost:8000/api/v1/auth/demo
+```
 
 ### 2. Upload a document
 

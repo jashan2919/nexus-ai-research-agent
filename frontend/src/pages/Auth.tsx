@@ -1,6 +1,7 @@
 import { ArrowRight } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
+import { StartDemoButton, formatDuration, useDemoInfo } from "../components/Demo";
 import { Logo } from "../components/Logo";
 import { Button, Field, InlineError, Input } from "../components/ui";
 import { useAuth } from "../lib/auth";
@@ -103,6 +104,7 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
               {isRegister ? "Sign in" : "Create an account"}
             </Link>
           </p>
+          <DemoOption />
         </div>
       </div>
       <aside className="relative hidden overflow-hidden border-l hairline bg-ink-900 lg:block">
@@ -128,6 +130,21 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
           </dl>
         </div>
       </aside>
+    </div>
+  );
+}
+
+/** The no-sign-up path: a temporary workspace with sample documents. Hidden when the server disables it. */
+function DemoOption() {
+  const info = useDemoInfo();
+  if (!info.data?.enabled) return null;
+  return (
+    <div className="mt-8 border-t hairline pt-6">
+      <p className="text-[13px] text-paper-dim">Just looking?</p>
+      <p className="mt-1 text-[12.5px] leading-relaxed text-paper-mute">
+        Open a temporary workspace with {info.data.documents.length} sample documents. No sign-up and no API key; it is deleted after {formatDuration(info.data.ttl_minutes)}.
+      </p>
+      <StartDemoButton className="mt-3" size="md" variant="secondary" label="Explore the demo workspace" />
     </div>
   );
 }

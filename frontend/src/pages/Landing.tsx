@@ -1,5 +1,6 @@
 import { ArrowRight, Check, Fingerprint, GitBranch, Layers, Quote, ShieldCheck, Workflow } from "lucide-react";
 import { Link } from "react-router";
+import { StartDemoButton } from "../components/Demo";
 import { Logo } from "../components/Logo";
 import { useAuth } from "../lib/auth";
 import { API_ORIGIN } from "../lib/api";
@@ -61,15 +62,11 @@ export function Landing() {
               Start researching
               <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
             </Link>
-            {!user && (
-              <Link to="/login" className="inline-flex h-11 items-center rounded-xl border hairline-strong px-5 text-[14px] text-paper-dim hover:bg-ink-850 hover:text-paper">
-                Sign in
-              </Link>
-            )}
+            {!user && <StartDemoButton label="Try the live demo — no sign-up" />}
           </div>
           <p className="mt-12 max-w-md border-t hairline pt-4 font-mono text-[11.5px] leading-relaxed text-paper-mute animate-fade" style={{ animationDelay: "400ms" }}>
             <span className="cite mr-2">1</span>
-            Every claim links to the passage it came from — document, page and verbatim quote. Runs with no API keys in an extractive demo mode; plug in Claude or OpenAI for synthesized answers.
+            Every claim links to the passage it came from — document, page and verbatim quote. Runs with no API keys in an extractive demo mode; the live demo opens a temporary workspace with sample documents. Plug in Claude or OpenAI for synthesized answers.
           </p>
         </div>
         <Specimen />

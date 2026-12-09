@@ -49,6 +49,21 @@ class UserOut(ORMModel):
     email: str
     full_name: str
     created_at: datetime
+    is_demo: bool = False
+    demo_expires_at: datetime | None = None
+
+
+class SuggestedQuestion(BaseModel):
+    label: str
+    question: str
+    mode: str
+
+
+class DemoInfo(BaseModel):
+    enabled: bool
+    ttl_minutes: int
+    documents: list[str]
+    suggested_questions: list[SuggestedQuestion]
 
 
 class TokenResponse(BaseModel):

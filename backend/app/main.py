@@ -47,6 +47,17 @@ def run_migrations(settings: Settings) -> None:
     command.upgrade(cfg, "head")
 
 
+def purge_expired_demos(container: Container) -> None:
+    """Delete demo workspaces that expired while the server was down. Never blocks start-up."""
+    from app.services.demo import purge_expired_demo_workspaces
+
+    try:
+        with session_scope() as db:
+            purge_expired_demo_workspaces(db, container)
+    except Exception:
+        logger.warning("demo_purge_failed", exc_info=True)
+
+
 def recover_interrupted_work(container: Container) -> None:
     """In inline mode, jobs live in this process: anything 'in flight' at start-up was interrupted."""
     if container.settings.task_backend != "inline":
@@ -109,6 +120,7 @@ def create_app(settings: Settings | None = None, container: Container | None = N
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         recover_interrupted_work(container)
+        purge_expired_demos(container)
         logger.info("startup_complete", extra={"env": settings.app_env, "llm_provider": settings.llm_provider})
         yield
         if container.dispatcher is not None:

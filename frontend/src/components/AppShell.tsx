@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { DemoBanner } from "./Demo";
 import { Logo } from "./Logo";
 import { cx } from "./ui";
 
@@ -46,6 +47,7 @@ export function AppShell() {
           </button>
           <Logo />
         </div>
+        <DemoBanner />
         <main className="min-h-0 flex-1 overflow-y-auto">
           <Outlet />
         </main>
@@ -135,7 +137,12 @@ function Sidebar({ onClose }: { onClose?: () => void }) {
             <p className="truncate text-[12.5px] text-paper">{user?.full_name || "Researcher"}</p>
             <p className="truncate text-[11px] text-paper-mute">{user?.email}</p>
           </div>
-          <button type="button" onClick={() => logout()} aria-label="Sign out" title="Sign out" className="rounded p-1.5 text-paper-mute hover:bg-ink-800 hover:text-paper">
+          <button
+            type="button"
+            onClick={() => logout()}
+            aria-label={user?.is_demo ? "Leave the demo" : "Sign out"}
+            title={user?.is_demo ? "Leave the demo (the demo workspace cannot be reopened)" : "Sign out"}
+            className="rounded p-1.5 text-paper-mute hover:bg-ink-800 hover:text-paper">
             <LogOut className="size-3.5" />
           </button>
         </div>

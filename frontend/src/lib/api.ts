@@ -4,6 +4,7 @@ import type {
   Conversation,
   ConversationDetail,
   DashboardStats,
+  DemoInfo,
   DocumentItem,
   Paged,
   Report,
@@ -187,6 +188,8 @@ export const api = {
     register: (email: string, password: string, full_name: string) =>
       request<TokenResponse>("/auth/register", { method: "POST", body: { email, password, full_name } }),
     me: () => request<User>("/auth/me"),
+    demoInfo: () => request<DemoInfo>("/auth/demo"),
+    startDemo: () => request<TokenResponse>("/auth/demo", { method: "POST" }),
   },
   collections: {
     list: () => request<Collection[]>("/collections"),

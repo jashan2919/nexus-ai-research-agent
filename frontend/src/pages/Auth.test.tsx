@@ -27,6 +27,15 @@ function renderAuth(mode: "login" | "register", initial = `/${mode}`) {
 
 const user = { id: "u1", email: "ada@example.com", full_name: "Ada", created_at: "2026-12-01T00:00:00Z" };
 
+const jsonResponse = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+
+/** Sign-in answers with `body`; the demo-availability probe answers "disabled" unless `demo` is given. */
+function stubAuthApi(status: number, body: unknown, demo: unknown = { enabled: false, ttl_minutes: 240, documents: [], suggested_questions: [] }) {
+  const fetchMock = vi.fn(async (url: string) => (url.endsWith("/auth/demo") ? jsonResponse(200, demo) : jsonResponse(status, body)));
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
 afterEach(() => vi.unstubAllGlobals());
 
 describe("AuthPage", () => {
@@ -38,14 +47,12 @@ describe("AuthPage", () => {
     await userEvent.type(screen.getByLabelText("Password"), "short");
     await userEvent.click(screen.getByRole("button", { name: "Create account" }));
     expect(screen.getByText(/Password needs at least 10 characters, a digit/)).toBeInTheDocument();
-    expect(fetchMock).not.toHaveBeenCalled();
+    // The page may ask whether the demo is offered; it must never have tried to register.
+    expect(fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => !url.endsWith("/auth/demo"))).toEqual([]);
   });
 
   it("signs in, stores the session in this tab and follows a safe ?next", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue(new Response(JSON.stringify({ access_token: "jwt", token_type: "bearer", expires_in: 3600, user }), { status: 200, headers: { "Content-Type": "application/json" } })),
-    );
+    stubAuthApi(200, { access_token: "jwt", token_type: "bearer", expires_in: 3600, user });
     const router = renderAuth("login", "/login?next=%2Fapp%2Flibrary");
     await userEvent.type(screen.getByLabelText("Email"), "ada@example.com");
     await userEvent.type(screen.getByLabelText("Password"), "correct horse 9");
@@ -56,10 +63,7 @@ describe("AuthPage", () => {
   });
 
   it("ignores off-site redirect targets", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue(new Response(JSON.stringify({ access_token: "jwt", token_type: "bearer", expires_in: 3600, user }), { status: 200, headers: { "Content-Type": "application/json" } })),
-    );
+    stubAuthApi(200, { access_token: "jwt", token_type: "bearer", expires_in: 3600, user });
     const router = renderAuth("login", "/login?next=https%3A%2F%2Fevil.example");
     await userEvent.type(screen.getByLabelText("Email"), "ada@example.com");
     await userEvent.type(screen.getByLabelText("Password"), "correct horse 9");
@@ -69,15 +73,26 @@ describe("AuthPage", () => {
   });
 
   it("shows the API's error message on failed sign-in", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: { code: "invalid_credentials", message: "Incorrect email or password" } }), { status: 401, headers: { "Content-Type": "application/json" } })),
-    );
+    stubAuthApi(401, { error: { code: "invalid_credentials", message: "Incorrect email or password" } });
     renderAuth("login");
     await userEvent.type(screen.getByLabelText("Email"), "ada@example.com");
     await userEvent.type(screen.getByLabelText("Password"), "wrong password 1");
     await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Incorrect email or password");
+  });
+
+  it("offers the no-sign-up demo only when the server enables it", async () => {
+    stubAuthApi(401, {}, { enabled: true, ttl_minutes: 240, documents: ["a.txt", "b.txt", "c.pdf"], suggested_questions: [] });
+    renderAuth("login");
+    expect(await screen.findByRole("button", { name: "Explore the demo workspace" })).toBeInTheDocument();
+    expect(screen.getByText(/3 sample documents.+deleted after 4 h/)).toBeInTheDocument();
+  });
+
+  it("hides the demo option when the server disables it", async () => {
+    const fetchMock = stubAuthApi(401, {});
+    renderAuth("login");
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(screen.queryByText("Just looking?")).toBeNull();
   });
 });
 

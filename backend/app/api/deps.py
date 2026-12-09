@@ -16,6 +16,7 @@ from app.core.security import decode_access_token
 from app.database.session import get_db
 from app.models import User
 from app.services.container import Container, get_container
+from app.services.demo import demo_expired
 
 _bearer = HTTPBearer(auto_error=False, description="JWT access token from /auth/login")
 
@@ -42,6 +43,8 @@ def get_current_user(
     user = db.get(User, claims["sub"])
     if user is None or not user.is_active:
         raise AuthenticationError("User not found or inactive")
+    if demo_expired(user):
+        raise AuthenticationError("This demo workspace has expired")
     request.state.user_id = user.id
     return user
 

@@ -3,12 +3,14 @@ import { ArrowUp, BookOpenCheck, Check, FileStack, GitCompareArrows, ListTree, P
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { AgentTimeline } from "../components/AgentTimeline";
+import { DemoSuggestions, useDemoInfo } from "../components/Demo";
 import { useServerSettings } from "../components/AppShell";
 import { RunAnswer } from "../components/RunAnswer";
 import { SourceList } from "../components/Sources";
 import { isRunActive } from "../components/status";
 import { Button, ButtonLink, EmptyState, ErrorState, IconButton, InlineError, Input, Modal, Select, Skeleton, cx } from "../components/ui";
 import { api } from "../lib/api";
+import { useAuth } from "../lib/auth";
 import { formatNumber, timeAgo } from "../lib/format";
 import { useLiveRun, useMediaQuery, type StreamState } from "../lib/hooks";
 import type { Collection, ConversationDetail, DocumentItem, ResearchMode, Run, RunSummary } from "../lib/types";
@@ -22,6 +24,12 @@ export const MODES: { value: ResearchMode; label: string; icon: typeof Sparkles;
 ];
 
 const INDEXED_DOCS_QUERY = { status: "indexed", limit: 200 } as const;
+
+/** A question to place in the composer, e.g. a follow-up or a sample question (never sent automatically). */
+interface Draft {
+  question: string;
+  mode?: ResearchMode;
+}
 
 export default function Workspace() {
   const { conversationId } = useParams();
@@ -40,7 +48,7 @@ function WorkspaceView({ conversationId }: { conversationId: string | null }) {
   const [tab, setTab] = useState<"trace" | "sources">("trace");
   const [activeCitation, setActiveCitation] = useState<number | null>(null);
   const [drawer, setDrawer] = useState(false);
-  const [draft, setDraft] = useState<string | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
   const wide = useMediaQuery("(min-width: 1024px)");
   const focusRunId = selectedRun && runs.some((r) => r.id === selectedRun) ? selectedRun : (runs.at(-1)?.id ?? null);
 
@@ -76,7 +84,8 @@ function WorkspaceView({ conversationId }: { conversationId: string | null }) {
               setActiveCitation(null);
             }}
             onCitation={onCitation}
-            onFollowUp={setDraft}
+            onFollowUp={(question) => setDraft({ question })}
+            onSuggestion={(question, mode) => setDraft({ question, mode })}
           />
         )}
         <Composer conversation={conversation.data ?? null} draft={draft} onDraftConsumed={() => setDraft(null)} onCreated={onRunCreated} />
@@ -132,6 +141,7 @@ function Thread({
   onFocus,
   onCitation,
   onFollowUp,
+  onSuggestion,
 }: {
   runs: RunSummary[];
   focusRunId: string | null;
@@ -139,6 +149,7 @@ function Thread({
   onFocus: (id: string) => void;
   onCitation: (runId: string, ref: number) => void;
   onFollowUp: (q: string) => void;
+  onSuggestion: (question: string, mode: ResearchMode) => void;
 }) {
   const end = useRef<HTMLDivElement>(null);
   const lastId = runs.at(-1)?.id;
@@ -146,7 +157,7 @@ function Thread({
     end.current?.scrollIntoView?.({ behavior: "smooth", block: "end" });
   }, [lastId]);
 
-  if (!runs.length) return <NewSessionIntro />;
+  if (!runs.length) return <NewSessionIntro onSuggestion={onSuggestion} />;
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto max-w-[780px] space-y-12 px-5 py-8 sm:px-8">
@@ -214,7 +225,7 @@ function RunTurn({
   );
 }
 
-function NewSessionIntro() {
+function NewSessionIntro({ onSuggestion }: { onSuggestion: (question: string, mode: ResearchMode) => void }) {
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto flex max-w-[780px] flex-col px-5 pt-[12vh] pb-10 sm:px-8">
@@ -225,6 +236,7 @@ function NewSessionIntro() {
         <p className="mt-3 max-w-xl text-[14px] leading-relaxed text-paper-mute">
           The agent plans the question, searches your indexed documents, re-searches when evidence is thin, verifies each claim and cites the exact page. Watch every step in the trace.
         </p>
+        <DemoSuggestions onPick={onSuggestion} />
         <dl className="mt-10 grid gap-px overflow-hidden rounded-xl border hairline bg-[var(--line)] sm:grid-cols-2">
           {MODES.map(({ value, label, icon: Icon, body }) => (
             <div key={value} className="bg-ink-900 p-4">
@@ -257,11 +269,21 @@ function ThreadSkeleton() {
 // ── composer ──────────────────────────────────────────────────────────────────────
 type Scope = { kind: "all" } | { kind: "collection"; id: string } | { kind: "documents"; ids: string[] };
 
-function Composer({ conversation, draft, onDraftConsumed, onCreated }: { conversation: ConversationDetail | null; draft: string | null; onDraftConsumed: () => void; onCreated: (run: Run) => void }) {
+function Composer({ conversation, draft, onDraftConsumed, onCreated }: { conversation: ConversationDetail | null; draft: Draft | null; onDraftConsumed: () => void; onCreated: (run: Run) => void }) {
   const qc = useQueryClient();
   const navigate = useNavigate();
-  const collections = useQuery({ queryKey: ["collections"], queryFn: api.collections.list });
-  const docs = useQuery({ queryKey: ["documents", INDEXED_DOCS_QUERY], queryFn: () => api.documents.list(INDEXED_DOCS_QUERY) });
+  const { user } = useAuth();
+  const demo = useDemoInfo();
+  // A new demo workspace indexes its sample documents in the background: poll until they are all searchable.
+  const demoDocCount = user?.is_demo ? (demo.data?.documents.length ?? 0) : 0;
+  const docs = useQuery({
+    queryKey: ["documents", INDEXED_DOCS_QUERY],
+    queryFn: () => api.documents.list(INDEXED_DOCS_QUERY),
+    refetchInterval: (q) => (demoDocCount && (q.state.data?.total ?? 0) < demoDocCount ? 2000 : false),
+  });
+  const stillIndexing = demoDocCount > 0 && (docs.data?.total ?? 0) < demoDocCount;
+  // Collection counts in the scope menu ("Sample documents (9)") follow the indexing progress.
+  const collections = useQuery({ queryKey: ["collections"], queryFn: api.collections.list, refetchInterval: stillIndexing ? 2000 : false });
   const [question, setQuestion] = useState("");
   const [mode, setMode] = useState<ResearchMode>("auto");
   const [scope, setScope] = useState<Scope>(conversation?.collection_id ? { kind: "collection", id: conversation.collection_id } : { kind: "all" });
@@ -271,7 +293,8 @@ function Composer({ conversation, draft, onDraftConsumed, onCreated }: { convers
 
   useEffect(() => {
     if (draft) {
-      setQuestion(draft);
+      setQuestion(draft.question);
+      if (draft.mode) setMode(draft.mode);
       onDraftConsumed();
       input.current?.focus();
     }
@@ -311,6 +334,7 @@ function Composer({ conversation, draft, onDraftConsumed, onCreated }: { convers
 
   const indexedCount = docs.data?.total ?? null;
   const noDocs = indexedCount === 0;
+  const demoIndexing = demoDocCount > 0 && indexedCount !== null && indexedCount < demoDocCount;
   const canSubmit = question.trim().length >= 3 && !create.isPending && !noDocs;
   const submit = (e?: FormEvent) => {
     e?.preventDefault();
@@ -320,7 +344,11 @@ function Composer({ conversation, draft, onDraftConsumed, onCreated }: { convers
   return (
     <div className="shrink-0 border-t hairline bg-ink-950/80 px-4 pt-3 pb-4 backdrop-blur sm:px-8">
       <form onSubmit={submit} className="mx-auto max-w-[780px]" aria-label="Ask the research agent">
-        {noDocs && (
+        {demoIndexing ? (
+          <p role="status" className="mb-2 rounded-lg border border-ochre/25 bg-ochre/[0.06] px-3 py-2 text-[12.5px] text-ochre">
+            Indexing the sample documents: {indexedCount} of {demoDocCount} ready. {noDocs ? "You can ask once the first one is indexed." : "Questions only search indexed documents."}
+          </p>
+        ) : noDocs && (
           <p className="mb-2 rounded-lg border border-ochre/25 bg-ochre/[0.06] px-3 py-2 text-[12.5px] text-ochre">
             No indexed documents yet.{" "}
             <Link to="/app/upload" className="underline underline-offset-2">

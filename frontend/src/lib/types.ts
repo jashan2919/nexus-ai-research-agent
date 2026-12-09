@@ -5,6 +5,22 @@ export interface User {
   email: string;
   full_name: string;
   created_at: string;
+  /** A temporary public-demo workspace, deleted with its data at demo_expires_at. */
+  is_demo?: boolean;
+  demo_expires_at?: string | null;
+}
+
+export interface SuggestedQuestion {
+  label: string;
+  question: string;
+  mode: ResearchMode;
+}
+
+export interface DemoInfo {
+  enabled: boolean;
+  ttl_minutes: number;
+  documents: string[];
+  suggested_questions: SuggestedQuestion[];
 }
 
 export interface TokenResponse {
