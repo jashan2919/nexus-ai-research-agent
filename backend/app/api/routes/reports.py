@@ -21,7 +21,8 @@ router = APIRouter(prefix="/reports", tags=["reports"])
 def list_reports(limit: Annotated[int, Query(ge=1, le=200)] = 50,
                  offset: Annotated[int, Query(ge=0, le=MAX_QUERY_INT)] = 0,
                  user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> list[Report]:
-    return list(db.scalars(select(Report).where(Report.owner_id == user.id).order_by(Report.created_at.desc())
+    return list(db.scalars(select(Report).where(Report.owner_id == user.id)
+                           .order_by(Report.created_at.desc(), Report.id.desc())
                            .limit(limit).offset(offset)).all())
 
 

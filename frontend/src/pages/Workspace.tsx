@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUp, BookOpenCheck, Check, FileStack, GitCompareArrows, ListTree, PanelRight, Plus, ScrollText, Sparkles, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router";
@@ -8,12 +8,13 @@ import { useServerSettings } from "../components/AppShell";
 import { RunAnswer } from "../components/RunAnswer";
 import { SourceList } from "../components/Sources";
 import { isRunActive } from "../components/status";
-import { Button, ButtonLink, EmptyState, ErrorState, IconButton, InlineError, Input, Modal, Select, Skeleton, cx } from "../components/ui";
+import { Button, ButtonLink, EmptyState, ErrorState, IconButton, InlineError, Input, LoadMore, Modal, Select, Skeleton, SkeletonRows, cx } from "../components/ui";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { formatNumber, timeAgo } from "../lib/format";
 import { useLiveRun, useMediaQuery, type StreamState } from "../lib/hooks";
-import type { Collection, ConversationDetail, DocumentItem, ResearchMode, Run, RunSummary } from "../lib/types";
+import { PAGE_SIZE, nextPagedOffset } from "../lib/paging";
+import type { Collection, ConversationDetail, ResearchMode, Run, RunSummary } from "../lib/types";
 
 export const MODES: { value: ResearchMode; label: string; icon: typeof Sparkles; body: string }[] = [
   { value: "auto", label: "Auto", icon: Sparkles, body: "The agent decides whether to answer, compare or summarize." },
@@ -23,7 +24,17 @@ export const MODES: { value: ResearchMode; label: string; icon: typeof Sparkles;
   { value: "summarize", label: "Summarize", icon: ScrollText, body: "An executive summary with key facts and citations." },
 ];
 
-const INDEXED_DOCS_QUERY = { status: "indexed", limit: 200 } as const;
+// Only the count is used here: the document picker searches the server itself.
+const INDEXED_COUNT_QUERY = { status: "indexed", limit: 1 } as const;
+
+/** Documents still pending or processing. */
+async function documentsInProgress(): Promise<number> {
+  const [pending, processing] = await Promise.all([
+    api.documents.list({ status: "pending", limit: 1 }),
+    api.documents.list({ status: "processing", limit: 1 }),
+  ]);
+  return pending.total + processing.total;
+}
 
 /** A question to place in the composer, e.g. a follow-up or a sample question (never sent automatically). */
 interface Draft {
@@ -269,19 +280,27 @@ function ThreadSkeleton() {
 // ── composer ──────────────────────────────────────────────────────────────────────
 type Scope = { kind: "all" } | { kind: "collection"; id: string } | { kind: "documents"; ids: string[] };
 
-function Composer({ conversation, draft, onDraftConsumed, onCreated }: { conversation: ConversationDetail | null; draft: Draft | null; onDraftConsumed: () => void; onCreated: (run: Run) => void }) {
+export function Composer({ conversation, draft, onDraftConsumed, onCreated }: { conversation: ConversationDetail | null; draft: Draft | null; onDraftConsumed: () => void; onCreated: (run: Run) => void }) {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const { user } = useAuth();
   const demo = useDemoInfo();
-  // A new demo workspace indexes its sample documents in the background: poll until they are all searchable.
+  // A new demo workspace indexes its sample documents in the background: poll while any of them is still
+  // pending or processing. Waiting for the number of sample files instead never ended once one failed or
+  // was deleted: the banner stayed up and /documents and /collections were polled every 2 s for good.
   const demoDocCount = user?.is_demo ? (demo.data?.documents.length ?? 0) : 0;
-  const docs = useQuery({
-    queryKey: ["documents", INDEXED_DOCS_QUERY],
-    queryFn: () => api.documents.list(INDEXED_DOCS_QUERY),
-    refetchInterval: (q) => (demoDocCount && (q.state.data?.total ?? 0) < demoDocCount ? 2000 : false),
+  const inProgress = useQuery({
+    queryKey: ["documents", "in-progress"],
+    queryFn: documentsInProgress,
+    enabled: demoDocCount > 0,
+    refetchInterval: (q) => ((q.state.data ?? 0) > 0 ? 2000 : false),
   });
-  const stillIndexing = demoDocCount > 0 && (docs.data?.total ?? 0) < demoDocCount;
+  const stillIndexing = demoDocCount > 0 && (inProgress.data ?? 0) > 0;
+  const docs = useQuery({
+    queryKey: ["documents", INDEXED_COUNT_QUERY],
+    queryFn: () => api.documents.list(INDEXED_COUNT_QUERY),
+    refetchInterval: stillIndexing ? 2000 : false,
+  });
   // Collection counts in the scope menu ("Sample documents (9)") follow the indexing progress.
   const collections = useQuery({ queryKey: ["collections"], queryFn: api.collections.list, refetchInterval: stillIndexing ? 2000 : false });
   const [question, setQuestion] = useState("");
@@ -334,7 +353,7 @@ function Composer({ conversation, draft, onDraftConsumed, onCreated }: { convers
 
   const indexedCount = docs.data?.total ?? null;
   const noDocs = indexedCount === 0;
-  const demoIndexing = demoDocCount > 0 && indexedCount !== null && indexedCount < demoDocCount;
+  const demoIndexing = stillIndexing && indexedCount !== null;
   const canSubmit = question.trim().length >= 3 && !create.isPending && !noDocs;
   const submit = (e?: FormEvent) => {
     e?.preventDefault();
@@ -346,7 +365,7 @@ function Composer({ conversation, draft, onDraftConsumed, onCreated }: { convers
       <form onSubmit={submit} className="mx-auto max-w-[780px]" aria-label="Ask the research agent">
         {demoIndexing ? (
           <p role="status" className="mb-2 rounded-lg border border-ochre/25 bg-ochre/[0.06] px-3 py-2 text-[12.5px] text-ochre">
-            Indexing the sample documents: {indexedCount} of {demoDocCount} ready. {noDocs ? "You can ask once the first one is indexed." : "Questions only search indexed documents."}
+            Indexing the sample documents: {indexedCount} of {indexedCount + (inProgress.data ?? 0)} ready. {noDocs ? "You can ask once the first one is indexed." : "Questions only search indexed documents."}
           </p>
         ) : noDocs && (
           <p className="mb-2 rounded-lg border border-ochre/25 bg-ochre/[0.06] px-3 py-2 text-[12.5px] text-ochre">
@@ -408,7 +427,6 @@ function Composer({ conversation, draft, onDraftConsumed, onCreated }: { convers
       {picker && (
         <DocumentPicker
           onClose={() => setPicker(false)}
-          documents={docs.data?.items ?? []}
           initial={scope.kind === "documents" ? scope.ids : []}
           onApply={(ids) => {
             setScope(ids.length ? { kind: "documents", ids } : { kind: "all" });
@@ -489,14 +507,26 @@ export function EngineSelect({ value, onChange }: { value: string; onChange: (v:
   );
 }
 
-function DocumentPicker({ onClose, documents, initial, onApply }: { onClose: () => void; documents: DocumentItem[]; initial: string[]; onApply: (ids: string[]) => void }) {
+export function DocumentPicker({ onClose, initial, onApply }: { onClose: () => void; initial: string[]; onApply: (ids: string[]) => void }) {
   // Mounted only while open, so the selection starts from `initial` each time it opens.
   const [chosen, setChosen] = useState<Set<string>>(() => new Set(initial));
   const [filter, setFilter] = useState("");
-  const visible = useMemo(() => {
-    const f = filter.trim().toLowerCase();
-    return f ? documents.filter((d) => (d.title ?? d.filename).toLowerCase().includes(f) || d.filename.toLowerCase().includes(f)) : documents;
-  }, [documents, filter]);
+  const [q, setQ] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => setQ(filter.trim()), 250);
+    return () => clearTimeout(t);
+  }, [filter]);
+  // The server filters by file name or title and pages the result, so every indexed document can be
+  // found, not only the newest 200 that a single request returns.
+  const list = useInfiniteQuery({
+    queryKey: ["documents", "picker", q],
+    queryFn: ({ pageParam }) => api.documents.list({ status: "indexed", q: q || undefined, limit: PAGE_SIZE, offset: pageParam }),
+    initialPageParam: 0,
+    getNextPageParam: (last, pages) => nextPagedOffset(last, pages),
+    placeholderData: keepPreviousData,
+  });
+  const visible = useMemo(() => list.data?.pages.flatMap((page) => page.items) ?? [], [list.data]);
+  const noDocuments = !q && list.data?.pages[0]?.total === 0;
   const toggle = (id: string) =>
     setChosen((prev) => {
       const next = new Set(prev);
@@ -522,7 +552,11 @@ function DocumentPicker({ onClose, documents, initial, onApply }: { onClose: () 
         </>
       }
     >
-      {documents.length === 0 ? (
+      {list.isError && !list.isFetchNextPageError ? (
+        <ErrorState error={list.error} onRetry={() => void list.refetch()} title="Could not load documents" />
+      ) : !list.data ? (
+        <SkeletonRows rows={4} />
+      ) : noDocuments ? (
         <EmptyState className="py-8" icon={<FileStack className="size-5" />} title="No indexed documents" body="Only fully indexed documents can be searched." />
       ) : (
         <div className="space-y-3">
@@ -541,6 +575,18 @@ function DocumentPicker({ onClose, documents, initial, onApply }: { onClose: () 
               );
             })}
             {visible.length === 0 && <li className="py-4 text-center text-[12.5px] text-paper-faint">No documents match.</li>}
+            {(list.hasNextPage || list.isFetchNextPageError) && (
+              <li>
+                <LoadMore
+                  hasMore={list.hasNextPage}
+                  loading={list.isFetchingNextPage}
+                  onMore={() => void list.fetchNextPage()}
+                  error={list.isFetchNextPageError ? list.error : undefined}
+                  shown={visible.length}
+                  className="!pt-2"
+                />
+              </li>
+            )}
           </ul>
           <p className="font-mono text-[10.5px] text-paper-faint">{chosen.size} selected · max 50</p>
         </div>

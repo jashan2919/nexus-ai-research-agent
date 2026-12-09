@@ -225,7 +225,7 @@ export const api = {
     remove: (id: string) => request<void>(`/conversations/${id}`, { method: "DELETE" }),
   },
   reports: {
-    list: () => request<ReportSummary[]>("/reports", { query: { limit: 200 } }),
+    list: (query: { limit?: number; offset?: number }) => request<ReportSummary[]>("/reports", { query }),
     get: (id: string) => request<Report>(`/reports/${id}`),
     create: (run_id: string, title?: string) => request<Report>("/reports", { method: "POST", body: { run_id, title } }),
     remove: (id: string) => request<void>(`/reports/${id}`, { method: "DELETE" }),

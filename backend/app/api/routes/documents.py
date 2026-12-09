@@ -81,7 +81,7 @@ def list_documents(
         pattern = f"%{q.lower()}%"
         conditions.append(or_(func.lower(Document.filename).like(pattern), func.lower(Document.title).like(pattern)))
     total = db.scalar(select(func.count(Document.id)).where(*conditions)) or 0
-    docs = db.scalars(select(Document).where(*conditions).order_by(Document.created_at.desc())
+    docs = db.scalars(select(Document).where(*conditions).order_by(Document.created_at.desc(), Document.id.desc())
                       .limit(limit).offset(offset)).all()
     return DocumentList(items=[to_out(d, container) for d in docs], total=total)
 

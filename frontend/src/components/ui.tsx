@@ -320,3 +320,18 @@ export function ConfirmModal({ open, onClose, onConfirm, title, body, confirmLab
     </Modal>
   );
 }
+
+/** "Load more" under a list fetched in pages; renders nothing once every page is loaded. */
+export function LoadMore({ hasMore, loading, onMore, error, shown, className }: { hasMore: boolean; loading: boolean; onMore: () => void; error?: unknown; shown: number; className?: string }) {
+  if (!hasMore && !error) return null;
+  return (
+    <div className={cx("flex flex-col items-center gap-2 pt-4", className)}>
+      {error ? <InlineError error={error} /> : null}
+      {hasMore && (
+        <Button variant="ghost" size="sm" loading={loading} onClick={onMore}>
+          Load more <span className="font-mono text-[10.5px] text-paper-faint">({shown} shown)</span>
+        </Button>
+      )}
+    </div>
+  );
+}

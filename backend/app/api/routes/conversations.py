@@ -32,7 +32,9 @@ def list_conversations(
     stmt = select(Conversation).where(Conversation.owner_id == user.id)
     if q:
         stmt = stmt.where(func.lower(Conversation.title).like(f"%{q.lower()}%"))
-    conversations = db.scalars(stmt.order_by(Conversation.updated_at.desc()).limit(limit).offset(offset)).all()
+    # The id breaks ties, so offset pages neither repeat nor skip rows with the same timestamp.
+    stmt = stmt.order_by(Conversation.updated_at.desc(), Conversation.id.desc())
+    conversations = db.scalars(stmt.limit(limit).offset(offset)).all()
     ids = [c.id for c in conversations]
     counts = dict(db.execute(select(ResearchRun.conversation_id, func.count(ResearchRun.id))
                              .where(ResearchRun.conversation_id.in_(ids)).group_by(ResearchRun.conversation_id)).all())

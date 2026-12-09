@@ -1,16 +1,23 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { FileDown, FileText, Search, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
 import { PageHeader } from "../components/AppShell";
-import { Badge, ButtonLink, ConfirmModal, EmptyState, ErrorState, IconButton, InlineError, Input, SkeletonRows } from "../components/ui";
+import { Badge, ButtonLink, ConfirmModal, EmptyState, ErrorState, IconButton, InlineError, Input, LoadMore, SkeletonRows } from "../components/ui";
 import { api } from "../lib/api";
 import { formatDate, percent } from "../lib/format";
+import { PAGE_SIZE, nextArrayOffset, uniqueById } from "../lib/paging";
 import { reportMeta } from "../lib/reports";
 import type { ReportSummary } from "../lib/types";
 
 export default function Reports() {
-  const reports = useQuery({ queryKey: ["reports"], queryFn: api.reports.list });
+  const reports = useInfiniteQuery({
+    queryKey: ["reports"],
+    queryFn: ({ pageParam }) => api.reports.list({ limit: PAGE_SIZE, offset: pageParam }),
+    initialPageParam: 0,
+    getNextPageParam: (last, pages) => nextArrayOffset(last, pages),
+  });
+  const loaded = useMemo(() => (reports.data ? uniqueById(reports.data.pages) : undefined), [reports.data]);
   const [filter, setFilter] = useState("");
   const [deleting, setDeleting] = useState<ReportSummary | null>(null);
   const qc = useQueryClient();
@@ -26,19 +33,19 @@ export default function Reports() {
 
   const visible = useMemo(() => {
     const f = filter.trim().toLowerCase();
-    const all = reports.data ?? [];
+    const all = loaded ?? [];
     return f ? all.filter((r) => r.title.toLowerCase().includes(f) || r.summary.toLowerCase().includes(f)) : all;
-  }, [reports.data, filter]);
+  }, [loaded, filter]);
 
   return (
     <div className="pb-16">
       <PageHeader eyebrow="Outputs" title="Reports" description="Research runs saved as standalone, cited documents. Export them as Markdown or PDF." />
       <div className="px-6 pt-6 lg:px-10">
-        {reports.isError ? (
+        {reports.isError && !reports.isFetchNextPageError ? (
           <ErrorState error={reports.error} onRetry={() => void reports.refetch()} title="Could not load reports" />
-        ) : !reports.data ? (
+        ) : !loaded ? (
           <SkeletonRows rows={4} />
-        ) : reports.data.length === 0 ? (
+        ) : loaded.length === 0 ? (
           <EmptyState
             icon={<FileText className="size-5" />}
             title="No reports yet"
@@ -96,6 +103,14 @@ export default function Reports() {
                 })}
               </ul>
             )}
+            {/* The filter only sees loaded reports, so "Load more" stays available while filtering. */}
+            <LoadMore
+              hasMore={reports.hasNextPage}
+              loading={reports.isFetchingNextPage}
+              onMore={() => void reports.fetchNextPage()}
+              error={reports.isFetchNextPageError ? reports.error : undefined}
+              shown={loaded.length}
+            />
           </>
         )}
       </div>

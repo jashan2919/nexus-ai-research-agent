@@ -1,12 +1,13 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { History as HistoryIcon, MessageSquareText, Pencil, Search, Trash2 } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { PageHeader } from "../components/AppShell";
 import { RunStatusBadge } from "../components/status";
-import { Button, ButtonLink, ConfirmModal, EmptyState, ErrorState, IconButton, InlineError, Input, Modal, Segmented, SkeletonRows } from "../components/ui";
+import { Button, ButtonLink, ConfirmModal, EmptyState, ErrorState, IconButton, InlineError, Input, LoadMore, Modal, Segmented, SkeletonRows } from "../components/ui";
 import { api } from "../lib/api";
 import { formatDate, formatDuration, pluralize, timeAgo } from "../lib/format";
+import { PAGE_SIZE, nextArrayOffset, uniqueById } from "../lib/paging";
 import type { Conversation } from "../lib/types";
 
 /** Bucket items by recency relative to `now` (local time). */
@@ -72,7 +73,14 @@ function Sessions() {
     const t = setTimeout(() => setQ(search.trim()), 300);
     return () => clearTimeout(t);
   }, [search]);
-  const conversations = useQuery({ queryKey: ["conversations", "list", q], queryFn: () => api.conversations.list({ q: q || undefined, limit: 200 }), placeholderData: keepPreviousData });
+  const conversations = useInfiniteQuery({
+    queryKey: ["conversations", "list", q],
+    queryFn: ({ pageParam }) => api.conversations.list({ q: q || undefined, limit: PAGE_SIZE, offset: pageParam }),
+    initialPageParam: 0,
+    getNextPageParam: (last, pages) => nextArrayOffset(last, pages),
+    placeholderData: keepPreviousData,
+  });
+  const sessions = conversations.data ? uniqueById(conversations.data.pages) : undefined;
   const [renaming, setRenaming] = useState<Conversation | null>(null);
   const [deleting, setDeleting] = useState<Conversation | null>(null);
   const qc = useQueryClient();
@@ -91,11 +99,11 @@ function Sessions() {
         <Search className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-paper-faint" aria-hidden />
         <Input name="q" type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search sessions and questions…" aria-label="Search sessions" className="pl-8" maxLength={200} />
       </div>
-      {conversations.isError ? (
+      {conversations.isError && !conversations.isFetchNextPageError ? (
         <ErrorState error={conversations.error} onRetry={() => void conversations.refetch()} title="Could not load sessions" />
-      ) : !conversations.data ? (
+      ) : !sessions ? (
         <SkeletonRows rows={6} />
-      ) : conversations.data.length === 0 ? (
+      ) : sessions.length === 0 ? (
         q ? (
           <p className="py-10 text-center text-[13px] text-paper-faint">No sessions match “{q}”.</p>
         ) : (
@@ -112,7 +120,7 @@ function Sessions() {
         )
       ) : (
         <div className="space-y-8">
-          {groupByDate(conversations.data, (c) => c.updated_at).map((group) => (
+          {groupByDate(sessions, (c) => c.updated_at).map((group) => (
             <section key={group.label} aria-label={group.label}>
               <h2 className="eyebrow mb-2">{group.label}</h2>
               <ul className="divide-y divide-[var(--line)] overflow-hidden rounded-xl border hairline">
@@ -139,6 +147,14 @@ function Sessions() {
               </ul>
             </section>
           ))}
+          <LoadMore
+            hasMore={conversations.hasNextPage}
+            loading={conversations.isFetchingNextPage}
+            onMore={() => void conversations.fetchNextPage()}
+            error={conversations.isFetchNextPageError ? conversations.error : undefined}
+            shown={sessions.length}
+            className="!pt-0"
+          />
         </div>
       )}
       {renaming && <RenameModal conversation={renaming} onClose={() => setRenaming(null)} />}
@@ -202,54 +218,66 @@ function RenameModal({ conversation, onClose }: { conversation: Conversation; on
 }
 
 function Runs() {
-  const runs = useQuery({
+  const runs = useInfiniteQuery({
     queryKey: ["runs", "history"],
-    queryFn: () => api.research.list({ limit: 200 }),
-    refetchInterval: (q) => (q.state.data?.some((r) => r.status === "queued" || r.status === "running") ? 4000 : false),
+    queryFn: ({ pageParam }) => api.research.list({ limit: PAGE_SIZE, offset: pageParam }),
+    initialPageParam: 0,
+    getNextPageParam: (last, pages) => nextArrayOffset(last, pages),
+    refetchInterval: (q) => (q.state.data?.pages.some((page) => page.some((r) => r.status === "queued" || r.status === "running")) ? 4000 : false),
   });
-  if (runs.isError) return <ErrorState error={runs.error} onRetry={() => void runs.refetch()} title="Could not load runs" />;
-  if (!runs.data) return <SkeletonRows rows={6} />;
-  if (runs.data.length === 0) return <EmptyState icon={<HistoryIcon className="size-5" />} title="No runs yet" body="Runs appear here with their status, engine and timing." />;
+  const items = runs.data ? uniqueById(runs.data.pages) : undefined;
+  if (runs.isError && !runs.isFetchNextPageError) return <ErrorState error={runs.error} onRetry={() => void runs.refetch()} title="Could not load runs" />;
+  if (!items) return <SkeletonRows rows={6} />;
+  if (items.length === 0) return <EmptyState icon={<HistoryIcon className="size-5" />} title="No runs yet" body="Runs appear here with their status, engine and timing." />;
   return (
-    <div className="overflow-x-auto rounded-xl border hairline">
-      <table className="w-full min-w-[720px] text-[13px]">
-        <thead>
-          <tr className="border-b hairline bg-ink-900/70 text-left text-[11.5px] text-paper-mute">
-            {/* The question column takes the spare width; the others shrink to their content. */}
-            <th className="w-full px-4 py-2.5 font-normal">Question</th>
-            <th className="px-3 py-2.5 font-normal whitespace-nowrap">Status</th>
-            <th className="px-3 py-2.5 font-normal whitespace-nowrap">Mode</th>
-            <th className="px-3 py-2.5 font-normal whitespace-nowrap">Engine</th>
-            <th className="px-3 py-2.5 text-right font-normal whitespace-nowrap">Time</th>
-            <th className="px-3 py-2.5 font-normal whitespace-nowrap">Started</th>
-          </tr>
-        </thead>
-        <tbody>
-          {runs.data.map((r) => (
-            <tr key={r.id} className="border-b hairline last:border-0 hover:bg-ink-900/60">
-              <td className="max-w-0 px-4 py-2.5">
-                <Link to={`/app/runs/${r.id}`} className="block truncate text-paper hover:text-ember" title={r.question}>
-                  {r.question}
-                </Link>
-              </td>
-              <td className="px-3 py-2.5 whitespace-nowrap">
-                <RunStatusBadge status={r.status} />
-              </td>
-              <td className="px-3 py-2.5 text-[12px] whitespace-nowrap text-paper-dim">{r.mode}</td>
-              <td className="px-3 py-2.5 font-mono text-[11px] text-paper-mute">
-                {/* max-width is ignored on table cells, so the cap lives on an inner block. */}
-                <span className="block max-w-[180px] truncate" title={r.provider === "demo" ? undefined : r.model}>
-                  {r.provider === "demo" ? "extractive demo" : r.model}
-                </span>
-              </td>
-              <td className="px-3 py-2.5 text-right font-mono text-[11.5px] whitespace-nowrap text-paper-dim">{formatDuration(r.latency_ms)}</td>
-              <td className="px-3 py-2.5 text-[12px] whitespace-nowrap text-paper-mute" title={formatDate(r.created_at)}>
-                {timeAgo(r.created_at)}
-              </td>
+    <>
+      <div className="overflow-x-auto rounded-xl border hairline">
+        <table className="w-full min-w-[720px] text-[13px]">
+          <thead>
+            <tr className="border-b hairline bg-ink-900/70 text-left text-[11.5px] text-paper-mute">
+              {/* The question column takes the spare width; the others shrink to their content. */}
+              <th className="w-full px-4 py-2.5 font-normal">Question</th>
+              <th className="px-3 py-2.5 font-normal whitespace-nowrap">Status</th>
+              <th className="px-3 py-2.5 font-normal whitespace-nowrap">Mode</th>
+              <th className="px-3 py-2.5 font-normal whitespace-nowrap">Engine</th>
+              <th className="px-3 py-2.5 text-right font-normal whitespace-nowrap">Time</th>
+              <th className="px-3 py-2.5 font-normal whitespace-nowrap">Started</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+          </thead>
+          <tbody>
+            {items.map((r) => (
+              <tr key={r.id} className="border-b hairline last:border-0 hover:bg-ink-900/60">
+                <td className="max-w-0 px-4 py-2.5">
+                  <Link to={`/app/runs/${r.id}`} className="block truncate text-paper hover:text-ember" title={r.question}>
+                    {r.question}
+                  </Link>
+                </td>
+                <td className="px-3 py-2.5 whitespace-nowrap">
+                  <RunStatusBadge status={r.status} />
+                </td>
+                <td className="px-3 py-2.5 text-[12px] whitespace-nowrap text-paper-dim">{r.mode}</td>
+                <td className="px-3 py-2.5 font-mono text-[11px] text-paper-mute">
+                  {/* max-width is ignored on table cells, so the cap lives on an inner block. */}
+                  <span className="block max-w-[180px] truncate" title={r.provider === "demo" ? undefined : r.model}>
+                    {r.provider === "demo" ? "extractive demo" : r.model}
+                  </span>
+                </td>
+                <td className="px-3 py-2.5 text-right font-mono text-[11.5px] whitespace-nowrap text-paper-dim">{formatDuration(r.latency_ms)}</td>
+                <td className="px-3 py-2.5 text-[12px] whitespace-nowrap text-paper-mute" title={formatDate(r.created_at)}>
+                  {timeAgo(r.created_at)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <LoadMore
+        hasMore={runs.hasNextPage}
+        loading={runs.isFetchingNextPage}
+        onMore={() => void runs.fetchNextPage()}
+        error={runs.isFetchNextPageError ? runs.error : undefined}
+        shown={items.length}
+      />
+    </>
   );
 }

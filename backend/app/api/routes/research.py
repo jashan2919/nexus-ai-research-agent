@@ -118,7 +118,8 @@ def list_runs(limit: Annotated[int, Query(ge=1, le=200)] = 50,
     stmt = select(ResearchRun).where(ResearchRun.owner_id == user.id)
     if status_filter:
         stmt = stmt.where(ResearchRun.status == status_filter)
-    return list(db.scalars(stmt.order_by(ResearchRun.created_at.desc()).limit(limit).offset(offset)).all())
+    stmt = stmt.order_by(ResearchRun.created_at.desc(), ResearchRun.id.desc())
+    return list(db.scalars(stmt.limit(limit).offset(offset)).all())
 
 
 @router.get("/runs/{run_id}", response_model=ResearchRunOut, summary="Run details, result, citations and timeline")
