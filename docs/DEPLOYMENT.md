@@ -107,8 +107,18 @@ on first use.
 
 ### Production checklist
 
-- **TLS.** nginx listens on plain HTTP (8080). Put it behind a TLS-terminating proxy or load
-  balancer, and set `PUBLIC_ORIGIN` to the public `https://` URL.
+- **TLS.** nginx listens on plain HTTP (8080). On a single server, add the Caddy overlay. It gets
+  and renews a Let's Encrypt certificate, and nginx still sees each visitor's address for rate
+  limits ([`docker-compose.https.yml`](../docker-compose.https.yml)):
+
+  ```bash
+  # .env: SITE_ADDRESS=nexus.example.com and PUBLIC_ORIGIN=https://nexus.example.com
+  docker compose -f docker-compose.yml -f docker-compose.https.yml up -d --build
+  ```
+
+  Ports 80 and 443 must be open to the internet. CI runs the whole stack through this overlay, on
+  x86-64 and on arm64. Behind any other TLS proxy or load balancer, set `PUBLIC_ORIGIN` to the
+  public `https://` URL, and give nginx the proxy's address with `set_real_ip_from`.
 - **Secrets.** Keep `.env` out of version control (it is git-ignored). For anything beyond one host,
   use your platform's secret store.
 - **LLM provider.** Set `LLM_PROVIDER` and its key. Users can then pick from `ANTHROPIC_MODELS` or

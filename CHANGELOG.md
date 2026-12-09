@@ -121,3 +121,13 @@ All notable changes to this project are recorded here. The format follows
   `nginx-unprivileged` 1.31; CI now uses Node 26 as well.
 - The API image stays on Python 3.11: the tests, the evaluation and CI all run on it. Moving to
   3.13 should change CI and the image together.
+
+### HTTPS for a single server
+
+- `docker-compose.https.yml` puts Caddy in front of the stack. Caddy gets and renews a Let's
+  Encrypt certificate for `SITE_ADDRESS`, and the web container stops publishing 8080.
+- nginx takes the client address from Caddy's `X-Forwarded-For`, and trusts it only from Caddy's
+  fixed address. Without this, every visitor would share one rate-limit bucket.
+- CI builds and runs the Compose stack on x86-64 and on arm64. On both it runs the smoke test
+  through Caddy, and checks HSTS, that 8080 is closed, and that nginx sees the client address,
+  not Caddy's or a spoofed one.

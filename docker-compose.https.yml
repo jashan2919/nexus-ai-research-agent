@@ -1,0 +1,49 @@
+# HTTPS for a public server: Caddy in front of the stack. It gets a Let's Encrypt certificate for
+# SITE_ADDRESS and renews it on its own.
+#
+#   In .env:  SITE_ADDRESS=nexus.example.com            (a DNS name that points at this server)
+#             PUBLIC_ORIGIN=https://nexus.example.com
+#   docker compose -f docker-compose.yml -f docker-compose.https.yml up -d --build
+#
+# Ports 80 and 443 must be open to the internet; Let's Encrypt checks the name over them.
+# The web container no longer publishes 8080. Every request arrives through Caddy, and nginx takes
+# the client address from the header Caddy sets (infrastructure/caddy/nginx-real-ip.conf), so
+# per-IP rate limits still see each visitor.
+
+services:
+  caddy:
+    image: caddy:2.11-alpine
+    restart: unless-stopped
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?set SITE_ADDRESS in .env (the public DNS name of this server)}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp" # HTTP/3. Optional: browsers fall back to TCP if UDP 443 is closed.
+    volumes:
+      - ./infrastructure/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data # certificates and the ACME account. Keep it: re-issuing on every start hits rate limits.
+      - caddy-config:/config
+    networks:
+      edge:
+        ipv4_address: 172.30.250.10 # the only address nginx-real-ip.conf trusts
+    depends_on:
+      - web
+
+  web:
+    ports: !reset []
+    volumes:
+      - ./infrastructure/caddy/nginx-real-ip.conf:/etc/nginx/conf.d/real-ip.conf:ro
+    networks:
+      - default
+      - edge
+
+networks:
+  edge:
+    ipam:
+      config:
+        - subnet: 172.30.250.0/24
+
+volumes:
+  caddy-data:
+  caddy-config:

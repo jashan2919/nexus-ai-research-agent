@@ -1,0 +1,10 @@
+# Caddy terminates TLS for the NEXUS AI stack (docker-compose.https.yml). Everything is passed to
+# the nginx web container, which serves the app and proxies /api to the API.
+{$SITE_ADDRESS} {
+	header Strict-Transport-Security "max-age=31536000"
+
+	reverse_proxy web:8080 {
+		# Agent progress streams as Server-Sent Events: pass each write on at once.
+		flush_interval -1
+	}
+}
