@@ -284,17 +284,19 @@ class ResearchAgent:
 
         # 8. Report (research mode) -------------------------------------------------
         report: ReportDraft | None = None
+        report_refs: list[int] = []
         if cfg.mode == "research" and evidence:
             self._check_cancelled()
             res = self.executor.execute("report_generation", {
                 "question": question, "answer": answer.model_dump(),
-                "comparison": comparison.model_dump() if comparison else None}, ctx,
+                "comparison": comparison.model_dump() if comparison else None, "document_ids": focus_docs}, ctx,
                 title="Drafting structured research report")
-            report = res.output.draft if res.success and res.output else None
+            if res.success and res.output:
+                report, report_refs = res.output.draft, res.output.evidence_refs
 
         # 9. Finalize citations -------------------------------------------------------
         return self._finalize(question, plan, answer, evidence, assessments, comparison, summary, report,
-                              verification)
+                              verification, report_refs=report_refs)
 
     # -------------------------------------------------------------------- helpers
     def _assess(self, subtask: Any, items: list[EvidenceItem]) -> EvidenceAssessment | None:
@@ -345,9 +347,10 @@ class ResearchAgent:
 
     def _finalize(self, question: str, plan: ResearchPlan, answer: SynthesizedAnswer, evidence: list[EvidenceItem],
                   assessments: dict[str, dict[str, Any]], comparison: ComparisonResult | None,
-                  summary: SummaryResult | None, report: ReportDraft | None, verification: Any) -> AgentOutcome:
+                  summary: SummaryResult | None, report: ReportDraft | None, verification: Any,
+                  report_refs: list[int] | None = None) -> AgentOutcome:
         by_ref = self.ctx.pool.by_ref()
-        allowed = {e.ref for e in evidence}
+        allowed = {e.ref for e in evidence} | set(report_refs or [])
         if comparison:
             allowed |= {r for a in comparison.aspects for p in a.positions for r in p.refs}
             allowed |= {r for c in comparison.contradictions for r in c.refs}
@@ -360,11 +363,14 @@ class ResearchAgent:
             extra += [comparison.summary] + [p.position for a in comparison.aspects for p in a.positions]
             extra += ["".join(f"[{r}]" for r in p.refs) for a in comparison.aspects for p in a.positions]
             extra += [c.description + "".join(f"[{r}]" for r in c.refs) for c in comparison.contradictions]
+        # Refs held in lists (not as markers in text) must be registered too, or renumbering drops them.
         if summary:
-            extra += [summary.executive_summary] + [k.statement for k in summary.key_facts]
+            extra += [summary.executive_summary]
+            extra += [k.statement + "".join(f"[{r}]" for r in k.refs) for k in summary.key_facts]
         if report:
             extra += [report.executive_summary] + [s.content_markdown for s in report.sections]
             extra += [k.statement + "".join(f"[{r}]" for r in k.refs) for k in report.key_findings]
+            extra += [c.description + "".join(f"[{r}]" for r in c.refs) for c in report.contradictions]
 
         cit = finalize_citations(answer.answer_markdown, answer.key_points, evidence_map, extra_texts=extra)
         mapping = cit.mapping
