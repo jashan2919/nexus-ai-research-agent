@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import secrets
 import sys
 import time
@@ -190,7 +191,16 @@ class Checks:
             self.passed += 1
         else:
             self.failed.append(name)
+            annotate(f"{name} ({detail})" if detail else name)
         return ok
+
+
+def annotate(message: str) -> None:
+    """On GitHub Actions, also report a failure as an annotation: job logs need a sign-in to read,
+    annotations are shown to everyone on the run's page."""
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        escaped = message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+        print(f"::error title=Smoke test::{escaped}", flush=True)
 
 
 class Abort(Exception):
@@ -451,6 +461,7 @@ def main() -> int:
         check = run_smoke(args)
     except Abort as exc:
         print(f"\nABORTED: {exc}")
+        annotate(f"aborted: {exc}")
         return 1
     print(f"\n{check.passed} passed, {len(check.failed)} failed")
     for name in check.failed:

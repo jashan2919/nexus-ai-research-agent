@@ -46,8 +46,12 @@ services:
     <<: *backend
     command: ["celery", "-A", "app.worker.celery_app:celery_app", "worker", "--queues", "ingestion,research",
               "--concurrency", "${WORKER_CONCURRENCY:-2}", "--loglevel", "INFO"]
-    healthcheck:
-      disable: true                # the image healthcheck probes the HTTP API, which the worker does not serve
+    healthcheck:                   # the image healthcheck probes the HTTP API, which the worker does not serve
+      test: ["CMD-SHELL", "celery -A app.worker.celery_app:celery_app inspect ping --destination celery@$$HOSTNAME --timeout 10 > /dev/null"]
+      interval: 30s
+      timeout: 20s
+      start_period: 30s
+      retries: 3
     depends_on:
       postgres:
         condition: service_healthy
