@@ -66,8 +66,8 @@ See [docs/DEMO.md](docs/DEMO.md) for how it works and how to run it publicly.
 
 ## Measured results
 
-From [`evaluation/`](evaluation/README.md): development run `20261209-052713` and held-out run
-`20261209-053453-qa_holdout`.
+From [`evaluation/`](evaluation/README.md): development run `20261209-104131` and held-out run
+`20261209-104838-qa_holdout`.
 
 - **Corpus:** 8 synthetic documents. The development set has 45 questions (5 unanswerable). The
   held-out set has 32 (8 unanswerable near-misses).
@@ -78,11 +78,11 @@ From [`evaluation/`](evaluation/README.md): development run `20261209-052713` an
 | Retrieval recall@5, hybrid + heuristic rerank, bge-small embeddings | **1.000** (semantic only: 0.925) |
 | nDCG@5 / MRR, same config | 0.916 / 0.894 |
 | Citation validity: every citation resolves to a real chunk, page and verbatim quote | **1.000** in all 135 development runs and all 96 held-out runs |
-| Abstention on unanswerable near-misses (held-out) | 0.50, up from 0.125–0.25 before the support check |
+| Abstention on unanswerable near-misses (held-out) | 0.625, up from 0.125–0.25 before the support check. One of the gains (x05) came from a fix written after seeing it fail |
 | Answer-fact recall, strict, bge (a "no direct answer" reply scores 0) | 0.625 development, 0.667 held-out |
 | Answer-fact recall on **paraphrased** questions, strict | 0.118 development, 0.400 held-out: the weak spot of extractive mode |
 | Faithfulness (lexical support of cited claims) | 0.985 development, 1.000 held-out |
-| Search latency p50, hybrid + rerank, in-process | 54 ms |
+| Search latency p50, hybrid + rerank, in-process | 54 ms (run `20261209-052713`; `104131` measured 84 ms while the test suite ran on the same machine) |
 
 These come from a small, author-written corpus. They are useful for comparing configurations and
 catching regressions, not as benchmark claims. The demo engine's support check trades paraphrase

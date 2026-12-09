@@ -192,10 +192,11 @@ Say these before you're asked:
   17 development paraphrases, often with the right passage shown underneath: strict paraphrase
   recall is 0.118 (0.400 held out). That gap is why the LLM engine exists and why demo answers carry
   a banner.
-- **Near-misses still get through.** Held-out abstention is 0.50, not 1.00. Some passages share the
+- **Near-misses still get through.** Held-out abstention is 0.625, not 1.00. Some passages share the
   question's terms and contain a number, so they pass: *"How many employees does Ardent have?"* is
-  answered from the remote-work policy, and *"Who is the chief executive of Helios Ridge?"* from the
-  document's byline. On the development set, u03 (velarotide Phase III) is answered from a paragraph
+  answered from the remote-work policy. *"Who is the chief executive of Helios Ridge?"* used to be
+  answered from the document's byline; the fix for that was written after seeing it fail, so that
+  part of the held-out gain is not blind. On the development set, u03 (velarotide Phase III) is answered from a paragraph
   that reports Phase II results.
 - **The numbers are development-set numbers, and the held-out set is not fully blind.** I wrote both
   sets, and the held-out baseline motivated the last round of changes. Expect lower scores on unseen
@@ -261,8 +262,8 @@ If the demo cap is reached, starting a demo returns a clear "try again later" me
 |---|---|---|
 | R@5, hybrid + rerank, bge-small | 1.000 | 8 documents and 27 chunks; small corpora inflate recall |
 | Citation validity / page accuracy | 1.000 / 1.000 | Holds by construction; measured across 135 development and 96 held-out runs |
-| Abstention on unanswerable near-misses (held-out) | 0.50, up from 0.125–0.25 | 8 questions |
+| Abstention on unanswerable near-misses (held-out) | 0.625, up from 0.125–0.25 | 8 questions; x05's gain is not blind |
 | Answer-fact recall, strict (bge) | 0.625 development, 0.667 held-out | Extractive demo engine; "no direct answer" scores 0 |
 | Paraphrase recall, strict | 0.118 development, 0.400 held-out | The known weak spot, and the price of the support check |
 | Search latency p50 | 54 ms (heuristic) vs about 2.7 s (cross-encoder) | CPU, in-process, single run |
-| Backend tests | 155 + 3 skipped; 158 against PostgreSQL, Qdrant and Redis | Plus 55 frontend tests |
+| Backend tests | 232 + 3 skipped; the CI integration job runs them against PostgreSQL, Qdrant and Redis | Plus 61 frontend tests |

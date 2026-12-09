@@ -41,6 +41,20 @@ The job bodies (`process_document`, `run_research`), the agent and the API are i
 modes. Only the dispatcher and the storage backends change. That is why the local test suite and the
 evaluation exercise the same logic that production runs.
 
+### When a job is lost (`services/jobs.py`)
+
+- **Queue down at submit time.** If the job message cannot be sent, the upload or run is marked
+  failed with `QUEUE_UNAVAILABLE` at once, instead of showing "Queued" for good.
+- **Duplicate delivery.** A job claims its row with a conditional update (pending → processing,
+  queued → running). A second delivery of the same message finds nothing to claim and does nothing.
+- **Lost or abandoned work (Celery mode).** The API runs a sweep every `JOB_SWEEP_INTERVAL_SECONDS`.
+  It re-queues jobs that waited longer than `JOB_REQUEUE_AFTER_MINUTES`, fails jobs that stopped
+  mid-way for longer than `JOB_STALE_AFTER_MINUTES` (a worker that died), and fails jobs still
+  waiting after `JOB_GIVE_UP_AFTER_HOURS`. Redis keeps queued messages in an append-only file on a
+  volume, so a Redis restart loses at most about a second of writes.
+- In local mode jobs live in the API process, so at start-up unfinished documents are re-queued and
+  interrupted runs are marked failed.
+
 ## 2. Backend layout (`backend/app`)
 
 | Package | Responsibility |
@@ -236,7 +250,9 @@ Citations are *derived*, never generated:
 1. Every retrieved chunk enters an `EvidencePool` with a stable reference number. Duplicates across
    tool calls are merged.
 2. For synthesis, `select()` takes the best item per sub-question first, for coverage, then fills by
-   score up to the token budget.
+   score up to the token budget. Scores are put on one 0–1 scale first (`relevance()`): reranker
+   scores as they are, otherwise each search's fused scores divided by its best one. A keyword
+   search's raw BM25 score would otherwise outrank every reranked passage.
 3. The engine may only write markers such as `[3]` that refer to numbers it was given. A document's
    own footnote markers (for example "[2]" in a paper) are stripped from evidence before it reaches
    the engine and from quoted sentences, so they cannot be mistaken for citations.

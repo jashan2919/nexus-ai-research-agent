@@ -147,11 +147,11 @@ This is what was actually exercised before release, on one Windows 11 machine (P
 
 | Area | Status |
 |---|---|
-| Backend lint and tests, default mode (SQLite, embedded Qdrant, inline jobs) | ✅ 155 passed, 3 skipped. The skipped tests need a Redis server. Alembic migrations run at start-up in every test. |
-| Backend tests against real services: PostgreSQL 16.2, Qdrant server 1.20.3, Redis 7.4.9 | ✅ All 158 passed. Each test gets its own PostgreSQL database and Qdrant collections. |
+| Backend lint and tests, default mode (SQLite, embedded Qdrant, inline jobs) | ✅ 232 passed, 3 skipped. The skipped tests need a Redis server. Alembic migrations run at start-up in every test. |
+| Backend tests against real services: PostgreSQL 16.2, Qdrant server 1.20.3, Redis 7.4.9 | ✅ All 158 passed locally, before the second audit's fixes. Each test gets its own PostgreSQL database and Qdrant collections. Since then the CI integration job runs the whole suite against PostgreSQL, Qdrant and Redis on every push. |
 | Production-mode stack: the API (`APP_ENV=production`, migrated with `alembic upgrade head`) and a Celery worker on PostgreSQL, Qdrant and Redis, behind nginx 1.27.5 running this repository's `default.conf` and `security-headers.conf` | ✅ `scripts/smoke_test.py --demo --web --rate-limit` passed all 45 checks. The Celery worker log confirms it ran the ingestion and research jobs. |
 | Full UI flows in a browser through that nginx, including the public demo | ✅ Done; screenshots in `docs/screenshots/` |
-| Frontend type-check, unit tests (55) and production build | ✅ Pass |
+| Frontend type-check, unit tests (61) and production build | ✅ Pass |
 | Evaluation harness, end to end through the public API | ✅ Run; results in `evaluation/results/` |
 | GitHub Actions workflow | ✅ Runs on every push to `main`; all five jobs pass. `actionlint` 1.7.12 reports no issues (run without shellcheck). |
 | Anthropic / OpenAI clients | ⚠️ Tested against mocked SDK clients only, never against the live APIs (no keys were available) |

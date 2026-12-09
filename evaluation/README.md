@@ -9,8 +9,8 @@ report and can be recomputed from that run's JSONL files. A few figures in "What
 caught" come from intermediate development runs whose reports were not kept; they are marked as such.
 
 - Latest reports:
-  - development set: [`results/LATEST.md`](results/LATEST.md) (run `20261209-070428`);
-  - held-out set: [`results/LATEST-qa_holdout.md`](results/LATEST-qa_holdout.md) (run `20261209-053453-qa_holdout`).
+  - development set: [`results/LATEST.md`](results/LATEST.md) (run `20261209-104131`);
+  - held-out set: [`results/LATEST-qa_holdout.md`](results/LATEST-qa_holdout.md) (run `20261209-104838-qa_holdout`).
 - Earlier runs, kept for comparison:
   - the baseline [`20261208-140958-baseline`](results/20261208-140958-baseline/report.md);
   - [`20261208-142802`](results/20261208-142802/report.md) after the first round of fixes;
@@ -22,6 +22,9 @@ caught" come from intermediate development runs whose reports were not kept; the
     baseline, run before round 3.
   - [`20261209-052713`](results/20261209-052713/report.md), the last run before round 4. The
     "Results" section below comes from it. `070428` reproduces its quality metrics; see round 4.
+  - [`20261209-070428`](results/20261209-070428/report.md) and
+    [`20261209-053453-qa_holdout`](results/20261209-053453-qa_holdout/report.md), the last runs
+    before round 5.
 
 ## Running it
 
@@ -123,6 +126,10 @@ verification, but not LLM synthesis. To measure the LLM path, run with `--llm-pr
 `openai`.
 
 ## Results (run `20261209-052713`, CPU only, Windows, Python 3.11)
+
+Round 5 changed 4 of these 135 runs: `bge-ce` answers q35 correctly again, and citation precision
+rose slightly. The current figures are in [`results/LATEST.md`](results/LATEST.md); round 5 below
+lists every difference.
 
 ### Retrieval, K = 5 (40 answerable questions)
 
@@ -378,7 +385,7 @@ Regressions, kept and reported rather than tuned away:
   answered with the document's title line and its disclaimer, at medium confidence. The title
   contains every distinctive term. x05 on the held-out set was answered before round 3 and still is,
   in the same way (*"Who is the chief executive of Helios Ridge Energy Ltd.?"*, answered with
-  "Prepared by the Helios Ridge Energy Ltd. operations office").
+  "Prepared by the Helios Ridge Energy Ltd. operations office"). Both are fixed in round 5.
 - **q22 (`bge-ce`) and q30 (`hash`)**, both paraphrases, were answered before and now get the
   not-found reply.
 - **x04 (`bge`) on the held-out set went the other way.** *"How many cyclist fatalities occurred on
@@ -420,6 +427,41 @@ Each fix is covered instead by a regression test that fails on the code before t
 - `test_summary_reads_to_the_end_of_a_long_document`;
 - `test_non_english_document_is_searchable_and_answerable`.
 
+### Round 5: second audit (`20261209-070428` → `20261209-104131`)
+
+The fixes from the second code audit (see `CHANGELOG.md`). One is aimed at answer quality: the demo
+engine no longer quotes a byline ("Prepared by …"), a note about the document itself, or a letterhead
+line under the title, and no longer counts them as support. A question about who prepared a document
+still gets the byline. The rule names nothing in this dataset, and its regression tests
+(`tests/unit/test_front_matter.py`) use made-up documents. The other fixes are not exercised by these
+sets, as in round 4: input validation, recovery of lost jobs, nginx address re-resolution, unique
+sub-question ids, citations kept from summary facts, DOCX page numbers, and one score scale for
+merged searches.
+
+Development set: 4 of 135 runs changed.
+
+- **q35 (`bge-ce`)**, the round 3 regression, is answered with the committee's recommendation again.
+  For `bge-ce`: answer-fact recall 0.688 → 0.713, strict 0.588 → 0.613, factoid recall 0.944 → 1.000,
+  evidence recall 0.775 → 0.800.
+- **q32 (every config)** still gets the not-found reply. Its related context no longer includes the
+  letterhead line "Lindvik City Transport Department.", so it has one claim instead of two.
+- Citation precision rose slightly: 0.607 → 0.627 (`hash`), 0.625 → 0.635 (`bge`), 0.625 → 0.643
+  (`bge-ce`). Every other quality metric is unchanged, including abstention (0.80) and strict
+  paraphrase recall (0.118).
+
+Held-out set (`20261209-053453-qa_holdout` → `20261209-104838-qa_holdout`): 3 of 96 runs changed,
+all of them x05, *"Who is the chief executive of Helios Ridge Energy Ltd.?"*. It now gets the
+not-found reply in every config instead of the byline. Abstention on the 8 near-misses rose from
+0.500 to **0.625** in every config, and `bge-ce` citation precision from 0.758 to 0.806. Answer-fact
+recall did not change.
+
+**This held-out gain is not blind.** x05 was a known held-out failure, listed under round 3 above,
+and this fix was written after seeing it. Treat 0.625 as a development number for x05's sake.
+
+Latency in these two runs is not comparable with earlier runs: the backend test suite was running
+on the same machine at the same time. For example, hybrid + rerank search p50 (`bge`) was 84 ms,
+against 54 ms in `052713`, with identical retrieval results.
+
 ## Limitations
 
 - **English only.** Every document and question is English. Non-English search is covered only by a
@@ -434,9 +476,10 @@ Each fix is covered instead by a regression test that fails on the code before t
   on the 45 development questions. Expect lower scores on unseen documents and questions.
 - **The held-out set is not fully blind.** It was written by the same author, over the same eight
   documents. Its baseline run showed the unanswerable near-misses being answered, and that motivated
-  round 3. The changes were tuned on the development set only, but the held-out set was run five
-  times: the baseline, three times while round 3's changes landed (reports not kept), and the final
-  run after the last wording change. Read its after-numbers as optimistic too.
+  round 3. The changes were tuned on the development set only, but the held-out set was run six
+  times: the baseline, three times while round 3's changes landed (reports not kept), the final
+  round 3 run, and once after round 5, whose byline fix was written after seeing x05 fail. Read its
+  after-numbers as optimistic too.
 - **Few unanswerable questions.** 5 in the development set and 8 held out, so one question moves
   abstention by 0.20 or 0.125.
 - **Small corpus inflates recall.** Retrieval over 27 chunks is easier than over a real library. Treat
