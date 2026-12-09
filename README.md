@@ -130,7 +130,7 @@ python -m venv .venv && source .venv/Scripts/activate   # Linux/macOS: source .v
 pip install -r requirements-dev.txt
 python -m uvicorn app.main:create_app --factory --port 8000
 
-# Frontend (Node 22+), in a second terminal
+# Frontend (Node 22.22+, 24.15+ or 26+), in a second terminal
 cd frontend && npm ci && npm run dev
 ```
 

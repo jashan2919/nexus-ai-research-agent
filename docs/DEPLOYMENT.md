@@ -143,7 +143,7 @@ on first use.
 
 ## 3. Verification status
 
-This is what was actually exercised before release, on one Windows 11 machine (Python 3.11, Node 22).
+This is what was actually exercised before release, on one Windows 11 machine (Python 3.11; Node 22, and Node 24 for the latest frontend checks).
 
 | Area | Status |
 |---|---|

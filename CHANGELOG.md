@@ -106,3 +106,18 @@ All notable changes to this project are recorded here. The format follows
   200 of each could be reached.
 - **Demo indexing banner.** The banner and its polling stop when no document is pending or
   processing. Before, a failed or deleted sample document kept both going for good.
+- **Demo expiry time.** `GET /auth/me` sent the demo workspace's expiry without a timezone when the
+  database was SQLite, and browsers read it as local time. In India the banner showed a time 5.5
+  hours early and "(expired)" right after the demo started.
+
+### Security scans and dependency upgrades
+
+- `pip-audit` and `npm audit` find no known vulnerabilities in the pinned dependencies.
+  `setuptools` is now pinned to 84.2.1; the 65.5.0 that a new Python 3.11 venv starts with has
+  published advisories.
+- Dependabot upgrades, each checked with the type-check, the tests, the build and a click-through
+  of the app in a browser: `react-router` 8.5.3, `jsdom` 31.0.1, `@testing-library/jest-dom`
+  8.0.0 and `@types/node` 26.6.11. The frontend image builds with Node 26 and serves with
+  `nginx-unprivileged` 1.31; CI now uses Node 26 as well.
+- The API image stays on Python 3.11: the tests, the evaluation and CI all run on it. Moving to
+  3.13 should change CI and the image together.
