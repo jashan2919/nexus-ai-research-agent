@@ -23,17 +23,25 @@ def strict_json_schema(model: type[BaseModel]) -> dict[str, Any]:
     return _strictify(schema)
 
 
+# Keys whose value maps names to subschemas. The names are data, not keywords: a field called
+# "title" or "format" must survive even though the keywords of the same name are dropped.
+_NAME_MAPS = {"properties", "$defs", "definitions"}
+
+
 def _strictify(node: Any) -> Any:
     if isinstance(node, dict):
-        cleaned = {k: _strictify(v) for k, v in node.items() if k not in _DROP_KEYS}
+        cleaned: dict[str, Any] = {}
+        for key, value in node.items():
+            if key in _NAME_MAPS and isinstance(value, dict):
+                cleaned[key] = {name: _strictify(sub) for name, sub in value.items()}
+            elif key not in _DROP_KEYS:
+                cleaned[key] = _strictify(value)
         if cleaned.get("type") == "object" or "properties" in cleaned:
             props = cleaned.get("properties", {})
             cleaned["type"] = "object"
             cleaned["properties"] = props
             cleaned["required"] = list(props.keys())
             cleaned["additionalProperties"] = False
-        if "$defs" in cleaned:
-            cleaned["$defs"] = {k: _strictify(v) for k, v in cleaned["$defs"].items()}
         # A lone $ref may not carry siblings like "description" in strict mode.
         if "$ref" in cleaned and len(cleaned) > 1:
             cleaned = {"$ref": cleaned["$ref"]}

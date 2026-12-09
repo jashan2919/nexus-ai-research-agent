@@ -10,7 +10,9 @@ import anthropic
 import httpx2
 import openai
 import pytest
+from pydantic import BaseModel, Field
 
+from app.agents import schemas as agent_schemas
 from app.agents.schemas import ResearchPlan, SynthesizedAnswer
 from app.core.config import Settings
 from app.llm.anthropic_client import AnthropicLLMClient
@@ -50,8 +52,65 @@ def test_strict_schema_requires_all_fields_and_forbids_extras(model) -> None:  #
     for obj in objects:
         assert obj["additionalProperties"] is False
         assert set(obj["required"]) == set(obj["properties"])
-    text = json.dumps(schema)
-    assert '"default"' not in text and '"title"' not in text
+    for node in _nodes(schema):
+        assert "default" not in node and "title" not in node
+
+
+def _nodes(node: Any) -> list[dict]:
+    """Every subschema, skipping the name level of properties/$defs (field names are not keywords)."""
+    found = []
+    if isinstance(node, dict):
+        found.append(node)
+        for key, value in node.items():
+            if key in ("properties", "$defs") and isinstance(value, dict):
+                for sub in value.values():
+                    found += _nodes(sub)
+            else:
+                found += _nodes(value)
+    elif isinstance(node, list):
+        for value in node:
+            found += _nodes(value)
+    return found
+
+
+def _agent_models() -> list[type[BaseModel]]:
+    return [obj for obj in vars(agent_schemas).values()
+            if isinstance(obj, type) and issubclass(obj, BaseModel) and obj is not BaseModel
+            and obj.__module__ == agent_schemas.__name__]
+
+
+def _resolve(schema: dict, node: dict) -> dict:
+    ref = node.get("$ref")
+    return schema["$defs"][ref.rsplit("/", 1)[-1]] if ref else node
+
+
+@pytest.mark.parametrize("model", _agent_models(), ids=lambda m: m.__name__)
+def test_strict_schema_keeps_every_field(model) -> None:  # type: ignore[no-untyped-def]
+    """Fields named like JSON Schema keywords (title, format, pattern...) must not be dropped:
+    in strict mode the provider could then never return them and Pydantic validation would fail."""
+    original, strict = model.model_json_schema(), strict_json_schema(model)
+    assert set(strict["properties"]) == set(original.get("properties", {}))
+    for name, sub in original.get("$defs", {}).items():
+        assert set(strict["$defs"][name]["properties"]) == set(sub.get("properties", {}))
+
+
+def test_strict_schema_keeps_keyword_named_fields() -> None:
+    class Inner(BaseModel):
+        format: str
+        pattern: str = Field(default="x", min_length=1)
+
+    class Outer(BaseModel):
+        title: str = Field(title="Title", max_length=80)
+        default: int = 0
+        inner: Inner
+
+    schema = strict_json_schema(Outer)
+    assert schema["required"] == ["title", "default", "inner"]
+    assert schema["properties"]["title"] == {"type": "string"}
+    inner = _resolve(schema, schema["properties"]["inner"])
+    assert inner["required"] == ["format", "pattern"]
+    assert inner["properties"]["pattern"] == {"type": "string"}
+    Outer.model_validate({"title": "t", "default": 1, "inner": {"format": "f", "pattern": "p"}})
 
 
 class _FakeAnthropicMessages:
