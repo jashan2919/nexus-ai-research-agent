@@ -1,5 +1,7 @@
 # NEXUS AI — Research & Knowledge Intelligence Agent
 
+[![CI](https://github.com/jashan2919/nexus-ai-research-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/jashan2919/nexus-ai-research-agent/actions/workflows/ci.yml)
+
 **NEXUS answers questions over your private documents and shows its work.** An agent plans the
 research, searches your PDFs, Word files and text files, compares sources, and drafts reports. Every
 claim links to the page and passage it came from, and every claim is checked against that passage
@@ -113,6 +115,11 @@ Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the ingestion pipeline, re
 state machine, citation handling, verification and the security model.
 
 ## Quick start
+
+```bash
+git clone https://github.com/jashan2919/nexus-ai-research-agent.git
+cd nexus-ai-research-agent
+```
 
 ### Local, no Docker, no API key
 
