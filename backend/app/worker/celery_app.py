@@ -6,7 +6,7 @@ Start a worker with:  celery -A app.worker.celery_app worker --loglevel=INFO
 from __future__ import annotations
 
 from celery import Celery
-from celery.signals import worker_process_init
+from celery.signals import setup_logging
 
 from app.core.config import get_settings
 from app.core.logging import configure_logging
@@ -29,6 +29,12 @@ celery_app.conf.update(
 )
 
 
-@worker_process_init.connect
-def _init_worker(**_: object) -> None:
+@setup_logging.connect
+def _setup_logging(**_: object) -> None:
+    """Use the application's logging in the worker instead of Celery's.
+
+    With a receiver on this signal Celery installs no handlers of its own and does not replace
+    sys.stdout with its logging proxy. With the proxy in place, our stdout handler wrote each record
+    back into the logger, Celery's recursion guard dropped it, and prefork workers logged nothing.
+    Forked pool processes inherit this configuration."""
     configure_logging(settings.log_level, settings.log_json)
