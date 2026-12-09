@@ -12,7 +12,14 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.api.deps import container_dep, get_current_user, get_current_user_id, get_owned, rate_limit
+from app.api.deps import (
+    MAX_QUERY_INT,
+    container_dep,
+    get_current_user,
+    get_current_user_id,
+    get_owned,
+    rate_limit,
+)
 from app.api.routes.search import validate_document_ids
 from app.core.errors import BadRequestError, ConflictError
 from app.database.session import get_db, session_factory
@@ -103,7 +110,8 @@ def create_run(body: ResearchRequest, user: User = Depends(get_current_user), db
 
 
 @router.get("/runs", response_model=list[ResearchRunSummary], summary="List research runs")
-def list_runs(limit: Annotated[int, Query(ge=1, le=200)] = 50, offset: Annotated[int, Query(ge=0)] = 0,
+def list_runs(limit: Annotated[int, Query(ge=1, le=200)] = 50,
+              offset: Annotated[int, Query(ge=0, le=MAX_QUERY_INT)] = 0,
               status_filter: Annotated[str | None, Query(alias="status")] = None,
               user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> list[ResearchRun]:
     stmt = select(ResearchRun).where(ResearchRun.owner_id == user.id)
@@ -151,6 +159,14 @@ def _fetch_events(run_id: str, after: int) -> tuple[list[dict], str | None]:
         return [AgentStepOut.model_validate(s).model_dump(mode="json") for s in steps], status_value
 
 
+def _event_id(value: str | None) -> int:
+    """Parse a Last-Event-ID header. Anything but a plain in-range number means "from the start"."""
+    if not value or not value.isascii() or not value.isdigit():  # isdigit() alone accepts "²"
+        return 0
+    number = int(value)
+    return number if number <= MAX_QUERY_INT else 0
+
+
 @router.get("/runs/{run_id}/events", summary="Server-Sent Events stream of agent execution steps",
             response_class=StreamingResponse,
             responses={200: {"content": {"text/event-stream": {}},
@@ -158,13 +174,13 @@ def _fetch_events(run_id: str, after: int) -> tuple[list[dict], str | None]:
 async def stream_events(
     run_id: str,
     request: Request,
-    after: Annotated[int, Query(ge=0, description="Only send steps with seq greater than this")] = 0,
+    after: Annotated[int, Query(ge=0, le=MAX_QUERY_INT, description="Only send steps with seq greater than this")] = 0,
     last_event_id: Annotated[str | None, Header()] = None,
     user_id: str = Depends(get_current_user_id),
 ) -> StreamingResponse:
     # No request-scoped session here: it would hold a pooled connection for the whole stream.
     await run_in_threadpool(_check_run_owner, run_id, user_id)
-    start_after = max(after, int(last_event_id) if last_event_id and last_event_id.isdigit() else 0)
+    start_after = max(after, _event_id(last_event_id))
 
     async def generator() -> AsyncIterator[str]:
         last = start_after

@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, get_owned
+from app.api.deps import MAX_QUERY_INT, get_current_user, get_owned
 from app.core.errors import ConflictError
 from app.database.session import get_db
 from app.models import TERMINAL_RUN_STATUSES, Conversation, Message, ResearchRun, User
@@ -25,7 +25,7 @@ router = APIRouter(prefix="/conversations", tags=["conversations"])
 def list_conversations(
     q: Annotated[str | None, Query(max_length=200)] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
-    offset: Annotated[int, Query(ge=0)] = 0,
+    offset: Annotated[int, Query(ge=0, le=MAX_QUERY_INT)] = 0,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[ConversationOut]:

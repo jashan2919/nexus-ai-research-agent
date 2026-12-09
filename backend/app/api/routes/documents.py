@@ -8,7 +8,7 @@ from pydantic import BaseModel
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from app.api.deps import container_dep, get_current_user, get_owned, rate_limit
+from app.api.deps import MAX_QUERY_INT, container_dep, get_current_user, get_owned, rate_limit
 from app.core.errors import BadRequestError, ConflictError, NotFoundError
 from app.database.session import get_db
 from app.models import Chunk, Collection, Document, DocumentStatus, User, UserSettings
@@ -64,7 +64,7 @@ def list_documents(
     status_filter: Annotated[str | None, Query(alias="status")] = None,
     q: Annotated[str | None, Query(max_length=200)] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
-    offset: Annotated[int, Query(ge=0)] = 0,
+    offset: Annotated[int, Query(ge=0, le=MAX_QUERY_INT)] = 0,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
     container: Container = Depends(container_dep),
@@ -132,8 +132,8 @@ def reindex_document(document_id: str, user: User = Depends(get_current_user), d
 def list_chunks(
     document_id: str,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
-    offset: Annotated[int, Query(ge=0)] = 0,
-    page: Annotated[int | None, Query(ge=1)] = None,
+    offset: Annotated[int, Query(ge=0, le=MAX_QUERY_INT)] = 0,
+    page: Annotated[int | None, Query(ge=1, le=MAX_QUERY_INT)] = None,
     flagged_only: bool = False,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),

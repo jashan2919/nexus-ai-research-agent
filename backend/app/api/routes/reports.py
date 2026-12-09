@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, get_owned
+from app.api.deps import MAX_QUERY_INT, get_current_user, get_owned
 from app.core.errors import ConflictError
 from app.database.session import get_db
 from app.models import Report, ResearchRun, RunStatus, User
@@ -18,7 +18,8 @@ router = APIRouter(prefix="/reports", tags=["reports"])
 
 
 @router.get("", response_model=list[ReportSummaryOut])
-def list_reports(limit: Annotated[int, Query(ge=1, le=200)] = 50, offset: Annotated[int, Query(ge=0)] = 0,
+def list_reports(limit: Annotated[int, Query(ge=1, le=200)] = 50,
+                 offset: Annotated[int, Query(ge=0, le=MAX_QUERY_INT)] = 0,
                  user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> list[Report]:
     return list(db.scalars(select(Report).where(Report.owner_id == user.id).order_by(Report.created_at.desc())
                            .limit(limit).offset(offset)).all())

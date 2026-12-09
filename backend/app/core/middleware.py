@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 import time
@@ -12,6 +13,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from app.core.logging import request_id_var
 
 logger = logging.getLogger("nexus.access")
+error_logger = logging.getLogger("nexus.errors")
 _VALID_REQUEST_ID = re.compile(r"^[A-Za-z0-9\-_.]{8,64}$")
 
 SECURITY_HEADERS = [
@@ -41,11 +43,13 @@ class RequestContextMiddleware:
         scope.setdefault("state", {})["request_id"] = request_id
         start = time.perf_counter()
         status_code = 500
+        response_started = False
         path = scope.get("path", "")
 
         async def send_wrapper(message: Message) -> None:
-            nonlocal status_code
+            nonlocal status_code, response_started
             if message["type"] == "http.response.start":
+                response_started = True
                 status_code = message["status"]
                 headers = list(message.get("headers", []))
                 headers.append((b"x-request-id", request_id.encode()))
@@ -57,6 +61,17 @@ class RequestContextMiddleware:
 
         try:
             await self.app(scope, receive, send_wrapper)
+        except Exception:
+            # Answer unhandled errors here rather than in Starlette's outermost error middleware, so the
+            # 500 carries the request id and the security headers like every other response.
+            if response_started:
+                raise
+            error_logger.exception("unhandled_exception")
+            body = json.dumps({"error": {"code": "internal_error", "message": "An unexpected error occurred",
+                                         "request_id": request_id, "details": None}}).encode()
+            await send_wrapper({"type": "http.response.start", "status": 500, "headers": [
+                (b"content-type", b"application/json"), (b"content-length", str(len(body)).encode())]})
+            await send_wrapper({"type": "http.response.body", "body": body})
         finally:
             duration = round((time.perf_counter() - start) * 1000, 1)
             state = scope.get("state", {})

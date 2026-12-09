@@ -11,6 +11,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import select, update
+from sqlalchemy.exc import DataError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.router import api_router
@@ -102,8 +103,16 @@ def install_exception_handlers(app: FastAPI) -> None:
         code = {404: "not_found", 405: "method_not_allowed"}.get(exc.status_code, "http_error")
         return _error(exc.status_code, code, str(exc.detail))
 
+    @app.exception_handler(DataError)
+    async def _data_error(_: Request, exc: DataError) -> JSONResponse:
+        # The database rejected a value the client sent: a number out of range, or a NUL character in
+        # text (PostgreSQL cannot store it). Only the error class is logged, never the value.
+        logger.warning("rejected_by_database", extra={"error": type(exc.orig).__name__})
+        return _error(422, "invalid_input", "A value in the request is out of range or contains invalid characters")
+
     @app.exception_handler(Exception)
     async def _unhandled(_: Request, exc: Exception) -> JSONResponse:
+        # Fallback only: RequestContextMiddleware answers errors raised by routes, with the request id.
         logger.exception("unhandled_exception", exc_info=exc)
         return _error(500, "internal_error", "An unexpected error occurred")
 

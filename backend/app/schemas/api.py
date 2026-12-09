@@ -14,6 +14,32 @@ class ORMModel(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+_NUL = chr(0)
+
+
+class RequestBody(BaseModel):
+    """Base for request bodies: no field may contain a NUL character.
+
+    PostgreSQL cannot store NUL in text, so without this check such a value fails at the database with
+    a 500 instead of a 422.
+    """
+
+    @field_validator("*")
+    @classmethod
+    def _no_nul(cls, v: Any) -> Any:
+        values = v if isinstance(v, list) else [v]
+        if any(isinstance(item, str) and _NUL in item for item in values):
+            raise ValueError("must not contain NUL characters")
+        return v
+
+
+def _clean_name(v: str) -> str:
+    v = " ".join(v.split())
+    if not v:
+        raise ValueError("must not be blank")
+    return v
+
+
 class ErrorBody(BaseModel):
     code: str
     message: str
@@ -28,7 +54,7 @@ class ErrorResponse(BaseModel):
 # ------------------------------------------------------------------------------- auth
 
 
-class RegisterRequest(BaseModel):
+class RegisterRequest(RequestBody):
     email: EmailStr
     password: str = Field(min_length=1, max_length=256)
     full_name: str = Field(default="", max_length=120)
@@ -39,7 +65,7 @@ class RegisterRequest(BaseModel):
         return " ".join(v.split())
 
 
-class LoginRequest(BaseModel):
+class LoginRequest(RequestBody):
     email: EmailStr
     password: str = Field(min_length=1, max_length=256)
 
@@ -76,7 +102,7 @@ class TokenResponse(BaseModel):
 # ------------------------------------------------------------------------ collections
 
 
-class CollectionCreate(BaseModel):
+class CollectionCreate(RequestBody):
     name: str = Field(min_length=1, max_length=120)
     description: str = Field(default="", max_length=2000)
     color: str = Field(default="indigo", pattern=r"^[a-z]{3,16}$")
@@ -84,16 +110,18 @@ class CollectionCreate(BaseModel):
     @field_validator("name")
     @classmethod
     def _clean(cls, v: str) -> str:
-        v = " ".join(v.split())
-        if not v:
-            raise ValueError("name must not be blank")
-        return v
+        return _clean_name(v)
 
 
-class CollectionUpdate(BaseModel):
+class CollectionUpdate(RequestBody):
     name: str | None = Field(default=None, min_length=1, max_length=120)
     description: str | None = Field(default=None, max_length=2000)
     color: str | None = Field(default=None, pattern=r"^[a-z]{3,16}$")
+
+    @field_validator("name")
+    @classmethod
+    def _clean(cls, v: str | None) -> str | None:
+        return None if v is None else _clean_name(v)
 
 
 class CollectionOut(ORMModel):
@@ -131,7 +159,7 @@ class DocumentOut(ORMModel):
     reindex_required: bool = False
 
 
-class DocumentUpdate(BaseModel):
+class DocumentUpdate(RequestBody):
     collection_id: str | None = None
 
 
@@ -151,7 +179,7 @@ class ChunkOut(ORMModel):
 # ---------------------------------------------------------------------------- search
 
 
-class SearchRequest(BaseModel):
+class SearchRequest(RequestBody):
     query: str = Field(min_length=1, max_length=1000)
     mode: Literal["semantic", "keyword", "hybrid"] = "hybrid"
     top_k: int = Field(default=8, ge=1, le=50)
@@ -194,7 +222,7 @@ class SearchResponse(BaseModel):
 ResearchMode = Literal["auto", "answer", "research", "compare", "summarize"]
 
 
-class ResearchRequest(BaseModel):
+class ResearchRequest(RequestBody):
     question: str = Field(min_length=3, max_length=4000)
     mode: ResearchMode = "auto"
     conversation_id: str | None = None
@@ -285,16 +313,27 @@ class ConversationDetail(ConversationOut):
     runs: list[ResearchRunSummary]
 
 
-class ConversationUpdate(BaseModel):
+class ConversationUpdate(RequestBody):
     title: str = Field(min_length=1, max_length=200)
+
+    @field_validator("title")
+    @classmethod
+    def _clean(cls, v: str) -> str:
+        return _clean_name(v)
 
 
 # --------------------------------------------------------------------------- reports
 
 
-class ReportCreate(BaseModel):
+class ReportCreate(RequestBody):
     run_id: str
     title: str | None = Field(default=None, max_length=300)
+
+    @field_validator("title")
+    @classmethod
+    def _clean(cls, v: str | None) -> str | None:
+        v = None if v is None else " ".join(v.split())
+        return v or None  # a blank title means "use the run's own title"
 
 
 class ReportSummaryOut(ORMModel):
@@ -325,7 +364,7 @@ class UserSettingsOut(BaseModel):
     chunk_overlap: int
 
 
-class UserSettingsUpdate(BaseModel):
+class UserSettingsUpdate(RequestBody):
     llm_provider: str | None = Field(default=None, max_length=32)
     llm_model: str | None = Field(default=None, max_length=100)
     search_mode: Literal["semantic", "keyword", "hybrid"] | None = None

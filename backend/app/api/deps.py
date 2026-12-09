@@ -20,6 +20,10 @@ from app.services.demo import demo_expired
 
 _bearer = HTTPBearer(auto_error=False, description="JWT access token from /auth/login")
 
+# Upper bound for integer query parameters. Larger values overflow the database's integer types and
+# would fail as a 500; with this bound they are rejected as a 422.
+MAX_QUERY_INT = 2**31 - 1
+
 ModelT = TypeVar("ModelT")
 
 
