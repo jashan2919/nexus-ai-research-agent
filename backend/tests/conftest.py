@@ -39,6 +39,15 @@ EXTERNAL_DATABASE_URL = os.environ.get("NEXUS_TEST_DATABASE_URL") or None
 EXTERNAL_QDRANT_URL = os.environ.get("NEXUS_TEST_QDRANT_URL") or None
 
 
+@pytest.fixture(autouse=True)
+def _hermetic_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Settings read environment variables and .env files. Tests must not depend on the developer's:
+    an exported SECRET_KEY or REDIS_URL would otherwise change what is being tested."""
+    for name in Settings.model_fields:
+        monkeypatch.delenv(name.upper(), raising=False)
+    monkeypatch.setitem(Settings.model_config, "env_file", None)
+
+
 @pytest.fixture
 def database_url(tmp_path: Path) -> Iterator[str]:
     if not EXTERNAL_DATABASE_URL:
