@@ -140,3 +140,22 @@ def test_expired_workspace_is_rejected_then_deleted_with_all_its_data(client, co
         assert db.query(Document).filter(Document.owner_id == user_id).count() == 0
     assert not any(p.exists() for p in paths)  # stored originals are gone
     assert container.vector_store.search(vector, user_id, limit=5) == []  # and so are the vectors
+
+
+def test_research_mode_facets_stay_on_the_question_subject(client, container) -> None:  # type: ignore[no-untyped-def]
+    """The generic facets ("Risks and limitations", "Supporting figures") used to quote any document
+    that mentions risks or figures, and those off-topic documents counted towards "high" confidence."""
+    demo = _start(client)
+    wait_for_jobs(container)
+    headers = auth_headers(demo["access_token"])
+    names = {d["id"]: d["filename"]
+             for d in client.get("/api/v1/documents?limit=100", headers=headers).json()["items"]}
+    created = client.post("/api/v1/research/runs", headers=headers,
+                          json={"question": "Summarize the NTX-401 Phase II trial.", "mode": "research"})
+    assert created.status_code == 202, created.text
+    wait_for_jobs(container)
+    run = client.get(f"/api/v1/research/runs/{created.json()['id']}", headers=headers).json()
+    assert run["status"] == "completed", run["error_message"]
+    cited = {names[c["document_id"]] for c in run["citations"]}
+    assert cited == {"ntx401_phase2_trial_summary.txt"}, cited
+    assert run["confidence"] != "high"  # one document: nothing corroborates it

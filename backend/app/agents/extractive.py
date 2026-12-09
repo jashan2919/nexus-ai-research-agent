@@ -14,7 +14,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass
 
-from app.agents.evidence import EvidenceItem
+from app.agents.evidence import EvidenceItem, strip_source_markers
 from app.agents.reasoning import DocInfo, HistoryTurn, sanitize_plan
 from app.agents.schemas import (
     ClaimVerdict,
@@ -246,8 +246,9 @@ _LIST_MARKER_RE = re.compile(r"^\(?(?:\d{1,3}|[a-z])[.)]\s+", re.I)
 
 
 def _clean_sentence(text: str) -> str:
-    """Collapse whitespace and drop a leading list marker ("3. ") so numbers compare cleanly."""
-    return _LIST_MARKER_RE.sub("", " ".join(text.replace("…", " ").split()).strip())
+    """Collapse whitespace, drop a leading list marker ("3. ") so numbers compare cleanly, and drop the
+    source's own footnote markers ("[2]"), which would otherwise be read as citations of our evidence."""
+    return _LIST_MARKER_RE.sub("", " ".join(strip_source_markers(text.replace("…", " ")).split()).strip())
 
 
 def _drop_heading_lines(segment: str) -> str:
@@ -503,6 +504,20 @@ class ExtractiveReasoningEngine:
             return _Support(best, False, f"None of the retrieved passages states {kind} for it.")
         return _Support(best, True, "")
 
+    def _on_topic_documents(self, question: str, evidence: list[EvidenceItem], naming: set[str]) -> set[str]:
+        """Documents with at least one retrieved paragraph about the question's subject."""
+        focus = _Focus(_topic_words(question, 12) or question, evidence, naming)
+        out: set[str] = set()
+        for item in evidence:
+            if item.chunk.document_id in out:
+                continue
+            paragraphs = self._paragraph_cache.get(item.chunk.chunk_id)
+            if paragraphs is None:
+                paragraphs = self._paragraph_cache[item.chunk.chunk_id] = _paragraphs(item.chunk.text)
+            if any(focus.coverage(set(content_terms(p))) >= SUPPORT_THRESHOLD for p in paragraphs):
+                out.add(item.chunk.document_id)
+        return out
+
     # ---------------------------------------------------------------- synthesis
     def synthesize(self, question: str, plan: ResearchPlan, evidence: list[EvidenceItem], *, mode: str,
                    comparison: ComparisonResult | None, summary: SummaryResult | None) -> SynthesizedAnswer:
@@ -519,12 +534,25 @@ class ExtractiveReasoningEngine:
         # research facets are not lookups of one fact, so they keep coverage-based confidence only.
         gated = not plan.needs_comparison and not plan.needs_summary
         supports: dict[str, _Support] = {}
+        # Facets ("Key findings", "Risks and limitations", ...) are generic searches: "risks" matches a
+        # sentence about any document's risks. So a facet may only quote documents that one of the
+        # question's own sub-questions was answered from, and that are about the question's subject.
+        on_topic = self._on_topic_documents(question, evidence, naming)
+        core_docs: set[str] = set()
         for st in plan.subtasks:
             items = [e for e in evidence if st.id in e.subtasks] or evidence
+            is_facet = st.question in _FACET_LABELS
             # A comparison sub-question is a template ("What does each document say about X?") whose
             # words would match any sentence mentioning "document"; its search query is the substance.
             query = st.search_query if plan.needs_comparison else f"{st.question} {st.search_query}"
-            if gated and st.question not in _FACET_LABELS:
+            if is_facet:
+                # Supported sub-questions already vouch for their documents; summaries are not gated.
+                allowed = core_docs if gated else core_docs & on_topic
+                items = [e for e in items if e.chunk.document_id in allowed]
+                picked = self._pick(query, items, per_subtask, used) if items else []
+                sections.append((st, picked))
+                continue  # a facet broadens the answer; it is not part of what the question asks
+            if gated:
                 focus = _Focus(query, evidence, naming)
                 expected = _expected_answer(st.question)
                 picked = self._pick(query, items, per_subtask, used, focus=focus, expected=expected)
@@ -534,6 +562,8 @@ class ExtractiveReasoningEngine:
             else:
                 picked = self._pick(query, items, per_subtask, used, prefer_figures=plan.needs_comparison)
             sections.append((st, picked))
+            if st.id not in supports or supports[st.id].ok:
+                core_docs |= {by_ref[r].chunk.document_id for _, r in picked if r in by_ref}
             # In a comparison the planner appends the documents' names to every aspect only to route
             # retrieval, so coverage is measured on the aspect. In any other question those words are
             # the user's own constraint ("the *Helios Ridge* inverters") and must be covered: dropping
@@ -603,7 +633,12 @@ class ExtractiveReasoningEngine:
 
         # "High" needs corroboration: the quoted sentences come from at least two documents
         # (not merely two documents among everything retrieved).
-        sources = {by_ref[r].chunk.document_id for _, picked in sections for _, r in picked if r in by_ref}
+        # Only passages that answer the question itself count: facets and related context do not.
+        sources = {by_ref[r].chunk.document_id for st, picked in sections
+                   if st.question not in _FACET_LABELS and unsupported(st) is None
+                   for _, r in picked if r in by_ref}
+        if not gated and not plan.needs_comparison:
+            sources &= on_topic  # summaries have no per-sub-question support check
         avg_cov = sum(coverages) / len(coverages) if coverages else 0.0
         has_content = any(picked for _, picked in sections)
         if not has_content or any(not s.ok for s in supports.values()):

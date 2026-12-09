@@ -18,6 +18,14 @@ from app.rag.retriever import RetrievedChunk
 from app.rag.text import content_terms, estimate_tokens, sentences
 
 _MARKER_RE = re.compile(r"\[(\d{1,3}(?:\s*[,;]\s*\d{1,3})*)\]")
+# A source's own footnote markers ("... in 2024 [2].", "[3-5]"). In an answer or a prompt they would
+# read as references to *our* evidence numbers, so they are removed wherever source text is quoted.
+_SOURCE_MARKER_RE = re.compile(r"[ \t]*\[\d{1,3}(?:\s*[,;–-]\s*\d{1,3})*\]")
+
+
+def strip_source_markers(text: str) -> str:
+    """Remove the source document's own bracketed footnote numbers from quoted text."""
+    return _SOURCE_MARKER_RE.sub("", text)
 
 
 @dataclass
@@ -99,7 +107,7 @@ def render_evidence(items: list[EvidenceItem], policy: str) -> str:
     blocks = []
     for item in items:
         c = item.chunk
-        safe, modified = injection.neutralise(item.text, policy)
+        safe, modified = injection.neutralise(strip_source_markers(item.text), policy)
         attrs = (f'ref="{item.ref}" document="{_attr(c.document_name)}" document_id="{c.document_id}" '
                  f'pages="{c.page_start}-{c.page_end}"')
         if c.section:
@@ -211,4 +219,5 @@ def best_sentence(text: str, query: str) -> str:
 
     q = set(content_terms(query))
     sents = [drop_heading_line(s) for segment in text.split("…") for s in sentences(segment) if not is_heading(s)]
-    return max(sents or [text], key=lambda s: (len(q & set(content_terms(s))), -abs(len(s) - 160)))
+    best = max(sents or [text], key=lambda s: (len(q & set(content_terms(s))), -abs(len(s) - 160)))
+    return strip_source_markers(best)

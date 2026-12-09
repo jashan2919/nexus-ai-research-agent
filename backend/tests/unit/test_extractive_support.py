@@ -92,3 +92,17 @@ def test_a_heading_line_is_not_glued_to_the_sentence_below_it() -> None:
     # A wrapped line that merely looks like a title is part of its sentence and is kept.
     assert _evidence_sentences("Power was exported to the\nRegional Grid\noperator in 2024.") == [
         "Power was exported to the Regional Grid operator in 2024."]
+
+
+def test_source_footnote_markers_never_become_citations() -> None:
+    """A source's own "[2]" must not be read as a reference to evidence item 2 (another document)."""
+    from app.agents.evidence import render_evidence
+
+    paper = _ev(1, "paper", "The plant exported 96,400 MWh to the grid in 2024 [2]. "
+                            "Output was limited by curtailment in spring.")
+    cafeteria = _ev(2, "unrelated", "The cafeteria menu changes weekly and features local produce from farms.")
+    answer = _answer("How much electricity did the plant export to the grid in 2024?", paper, cafeteria)
+    assert "96,400 MWh" in answer.answer_markdown
+    cited = {r for _, refs in extract_claims(answer.answer_markdown) for r in refs}
+    assert cited == {1}, answer.answer_markdown
+    assert "2024 [2]" not in render_evidence([paper], "redact")  # the model never sees it either
