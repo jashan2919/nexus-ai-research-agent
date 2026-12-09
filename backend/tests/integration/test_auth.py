@@ -86,6 +86,28 @@ def test_login_rate_limit(settings, container):  # type: ignore[no-untyped-def]
     assert codes[3] == 429
 
 
+def test_auth_limits_are_per_ip_even_with_a_token(settings, container):  # type: ignore[no-untyped-def]
+    """A bearer token must not open a fresh bucket on login/register/demo: otherwise every new
+    account or demo workspace would buy another round of password guesses."""
+    from fastapi.testclient import TestClient
+
+    from app.main import create_app
+
+    settings.rate_limit_enabled = True
+    settings.rate_limit_auth_per_minute = 2
+    with TestClient(create_app(settings, container)) as c:
+        token = c.post("/api/v1/auth/register", json={"email": "first@example.com", "password": "correct-horse-42",
+                                                      "full_name": "First"}).json()["access_token"]
+        headers = auth_headers(token)
+        codes = [c.post("/api/v1/auth/login", headers=headers,
+                        json={"email": "first@example.com", "password": "wrong-password-1"}).status_code
+                 for _ in range(3)]
+        registered = c.post("/api/v1/auth/register", headers=headers,
+                            json={"email": "second@example.com", "password": "correct-horse-42", "full_name": "S"})
+    assert codes == [401, 429, 429]
+    assert registered.status_code == 429
+
+
 def test_security_headers_and_request_id(client):  # type: ignore[no-untyped-def]
     response = client.get("/api/v1/health", headers={"X-Request-ID": "test-request-0001"})
     assert response.headers["x-request-id"] == "test-request-0001"

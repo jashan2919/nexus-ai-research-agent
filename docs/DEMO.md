@@ -104,4 +104,4 @@ Files a visitor uploads into a demo workspace are deleted the same way.
 - **Behind a proxy.** The per-IP rate limit needs the real client address. The backend image runs
   uvicorn with `--proxy-headers` for this. It trusts forwarded headers from any address
   (`--forwarded-allow-ips='*'`), which is safe only while the API port is reachable solely through nginx,
-  as in the Compose stack.
+  as in the Compose stack. nginx replaces any client-sent `X-Forwarded-For` with the real peer address.

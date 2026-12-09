@@ -9,7 +9,7 @@ from sqlalchemy import select
 
 from app.database.session import session_factory
 from app.models import Chunk
-from tests.conftest import ENERGY_DOC, POLICY_DOC, upload, wait_for_jobs
+from tests.conftest import ENERGY_DOC, POLICY_DOC, auth_headers, register, upload, wait_for_jobs
 
 pytestmark = pytest.mark.integration
 
@@ -196,3 +196,28 @@ def test_dashboard_reflects_activity(client, user, container, corpus):  # type: 
     assert stats["research_runs"] == 1 and stats["runs_completed"] == 1 and stats["research_sessions"] == 1
     assert stats["chunks"] > 0
     assert {a["type"] for a in stats["recent_activity"]} >= {"document", "research"}
+
+
+def test_sse_stream_holds_no_pooled_connection(client, user, container, corpus, monkeypatch):  # type: ignore[no-untyped-def]
+    """A stream can stay open for SSE_MAX_SECONDS. It must not keep a request-scoped session open,
+    or each open stream would hold one of the pool's connections the whole time."""
+    from app.api.routes import research as research_routes
+    from app.database.session import get_engine
+
+    run = _run(client, user["headers"], container, question="What cell chemistry does Helios Grid use?")
+    seen: list[int] = []
+    original = research_routes._fetch_events
+
+    def spy(run_id: str, after: int):  # type: ignore[no-untyped-def]
+        seen.append(get_engine().pool.checkedout())
+        return original(run_id, after)
+
+    monkeypatch.setattr(research_routes, "_fetch_events", spy)
+    with client.stream("GET", f"/api/v1/research/runs/{run['id']}/events", headers=user["headers"]) as response:
+        assert response.status_code == 200
+        body = "".join(response.iter_text())
+    assert "event: done" in body
+    assert seen and max(seen) == 0, f"connections checked out while streaming: {seen}"
+    other = register(client, "eve@example.com")
+    assert client.get(f"/api/v1/research/runs/{run['id']}/events",
+                      headers=auth_headers(other["access_token"])).status_code == 404

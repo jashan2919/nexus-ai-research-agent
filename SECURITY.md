@@ -36,11 +36,15 @@ Only the latest commit on the default branch receives security fixes.
 - **No token revocation.** Signing out discards the token in the browser, but a stolen token stays
   valid until it expires (`ACCESS_TOKEN_EXPIRE_MINUTES`, default 120). Rotating `SECRET_KEY` invalidates
   every token.
+- **Login limits are per address.** Sign-in, registration and demo starts are limited per client IP
+  address, not per account, so an attacker with many addresses is not slowed down on one account.
 - **Rate limiting fails open.** If Redis is unreachable, requests are allowed rather than refused. This
   is logged.
 - **Proxy trust.** The backend image trusts `X-Forwarded-For` from any address so that the per-IP
-  limits see real clients behind nginx. This is safe only while the API is reachable solely through
-  the proxy, as in the Compose stack. Never publish port 8000 directly.
+  limits see real clients behind nginx. nginx overwrites the header with the address it received the
+  connection from, so a client cannot choose its own value. This holds only while the API is reachable
+  solely through nginx, as in the Compose stack: never publish port 8000 directly. If another proxy
+  or load balancer sits in front of nginx, configure nginx's realip module to trust that proxy only.
 - **Prompt-injection detection** is pattern-based. It reduces the risk; it does not remove it. An LLM
   can still be misled by text the patterns miss, but tool scope and document access are enforced in
   code regardless of what the model says.

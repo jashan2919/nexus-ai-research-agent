@@ -25,7 +25,7 @@ from app.services.demo import start_demo_workspace
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/auth", tags=["auth"])
-_auth_limit = [Depends(rate_limit("auth", "rate_limit_auth_per_minute"))]
+_auth_limit = [Depends(rate_limit("auth", "rate_limit_auth_per_minute", per_ip=True))]
 
 
 def _token_response(user: User, settings: Settings, expires_minutes: int | None = None) -> TokenResponse:
@@ -78,7 +78,7 @@ def demo_info(settings: Settings = Depends(settings_dep)) -> DemoInfo:
 
 @router.post("/demo", response_model=TokenResponse, status_code=status.HTTP_201_CREATED,
              summary="Start a temporary demo workspace with sample documents (no sign-up, no API key)",
-             dependencies=[Depends(rate_limit("demo", "rate_limit_demo_per_minute"))])
+             dependencies=[Depends(rate_limit("demo", "rate_limit_demo_per_minute", per_ip=True))])
 def start_demo(db: Session = Depends(get_db), container: Container = Depends(container_dep)) -> TokenResponse:
     user = start_demo_workspace(db, container)
     # The token lives exactly as long as the workspace.

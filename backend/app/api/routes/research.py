@@ -12,7 +12,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.api.deps import container_dep, get_current_user, get_owned, rate_limit
+from app.api.deps import container_dep, get_current_user, get_current_user_id, get_owned, rate_limit
 from app.api.routes.search import validate_document_ids
 from app.core.errors import BadRequestError, ConflictError
 from app.database.session import get_db, session_factory
@@ -138,6 +138,11 @@ def delete_run(run_id: str, user: User = Depends(get_current_user), db: Session 
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
+def _check_run_owner(run_id: str, user_id: str) -> None:
+    with session_factory()() as db:
+        get_owned(db, ResearchRun, run_id, user_id, "Research run")
+
+
 def _fetch_events(run_id: str, after: int) -> tuple[list[dict], str | None]:
     with session_factory()() as db:
         steps = db.scalars(select(AgentStep).where(AgentStep.run_id == run_id, AgentStep.seq > after)
@@ -155,10 +160,10 @@ async def stream_events(
     request: Request,
     after: Annotated[int, Query(ge=0, description="Only send steps with seq greater than this")] = 0,
     last_event_id: Annotated[str | None, Header()] = None,
-    user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    user_id: str = Depends(get_current_user_id),
 ) -> StreamingResponse:
-    get_owned(db, ResearchRun, run_id, user.id, "Research run")
+    # No request-scoped session here: it would hold a pooled connection for the whole stream.
+    await run_in_threadpool(_check_run_owner, run_id, user_id)
     start_after = max(after, int(last_event_id) if last_event_id and last_event_id.isdigit() else 0)
 
     async def generator() -> AsyncIterator[str]:
