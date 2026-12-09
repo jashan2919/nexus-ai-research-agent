@@ -52,3 +52,29 @@ All notable changes to this project are recorded here. The format follows
 - **Backend image** runs as a numeric non-root UID (10001), with an exec-form health check.
 - **Repository files:** `SECURITY.md`, `CODE_OF_CONDUCT.md`, issue and pull-request templates, and
   Dependabot configuration.
+
+### Fixes from the code audit
+
+- **Verification fails closed.** A failed LLM review of doubtful claims used to pass silently. Now
+  the answer says which claims went unreviewed and confidence drops a level. If verification
+  cannot run at all, confidence is low.
+- **Footnote markers.** A source's own markers such as "[2]" are stripped from evidence and quotes,
+  so they are never read as citations.
+- **On-topic research answers.** Research-mode facets quote only documents about the question's
+  subject.
+- **Long documents.** Summaries sample each document evenly to its end, instead of reading only its
+  first chunks.
+- **Non-English text.** Keyword search, sentence splitting and answer checks handle accented,
+  Cyrillic, Greek and CJK text.
+- **Structured outputs.** A model field named like a JSON Schema keyword (for example `title` or
+  `format`) is no longer dropped from the strict schema.
+- **Database connections.** The live-trace stream no longer holds a pooled connection for its whole
+  duration.
+- **Login rate limits.** Login and demo limits now apply per client address. nginx now overwrites
+  `X-Forwarded-For`, so a client cannot choose the address that is limited.
+- **Celery logs.** Worker logs now keep the app's format and request ids.
+- **Limits and logging.** DOCX files have caps on total and XML size, and SQL parameters are kept
+  out of database error logs.
+- **Docker.** The API image has a writable home and bakes in the embedding model
+  (`PRELOAD_EMBEDDING_MODEL`). The worker has a real health check. CI reports Compose and
+  smoke-test failures as annotations.

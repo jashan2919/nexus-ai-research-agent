@@ -7,7 +7,7 @@ NEXUS runs in two shapes with the same code:
 | Use for | Development, demos, evaluation | A production-style single host |
 | Services | One Python process + Vite | nginx, API, Celery worker, PostgreSQL, Redis, Qdrant |
 | Storage | SQLite + embedded Qdrant under `DATA_DIR` | Docker volumes |
-| Verified by the author | **Yes**: test suite, evaluation, manual UI testing | **No**: no Docker engine was available (see [§3](#3-verification-status)) |
+| Verified by the author | **Yes**: test suite, evaluation, manual UI testing | **Not yet**: it runs only in CI, where the Docker job still fails (see [§3](#3-verification-status)) |
 
 ## 1. Local mode (no Docker)
 
@@ -91,13 +91,19 @@ What the stack does ([`docker-compose.yml`](../docker-compose.yml)):
 |---|---|---|
 | `web` | `frontend/Dockerfile` (nginx-unprivileged) | Serves the built app with strict security headers; proxies `/api`, `/docs` and the SSE stream to `api`. **The only published port.** |
 | `api` | `backend/Dockerfile` | Runs `alembic upgrade head`, then uvicorn with `--proxy-headers`, so rate limits see the real client IP. The health check calls `/api/v1/health`. |
-| `worker` | same image | Celery worker for the `ingestion` and `research` queues (`WORKER_CONCURRENCY`, default 2). Starts after `api` is healthy, so migrations have run. |
+| `worker` | same image | Celery worker for the `ingestion` and `research` queues (`WORKER_CONCURRENCY`, default 2). Starts after `api` is healthy, so migrations have run. Its health check pings the worker with `celery inspect ping`. |
 | `postgres` | `postgres:17-alpine` | Relational data (`postgres-data` volume) |
 | `redis` | `redis:7.4-alpine` | Job broker and rate-limit counters. Persistence is disabled, so nothing in it is durable. |
 | `qdrant` | `qdrant/qdrant:v1.20.3` | Vectors (`qdrant-data` volume) |
 
 The `uploads` and `models` volumes are shared by `api` and `worker`. Uploaded originals are written by
-the API and read by the worker, and the embedding model is downloaded once.
+the API and read by the worker.
+
+The default embedding model is built into the image, so the stack starts without downloading it. The
+build argument `PRELOAD_EMBEDDING_MODEL` (default `BAAI/bge-small-en-v1.5`) chooses the model; set it
+to an empty string to skip the step. Docker copies the model into the `models` volume only when that
+volume is first created. An existing volume keeps its contents, and any model it lacks is downloaded
+on first use.
 
 ### Production checklist
 
@@ -147,9 +153,9 @@ This is what was actually exercised before release, on one Windows 11 machine (P
 | Full UI flows in a browser through that nginx, including the public demo | ✅ Done; screenshots in `docs/screenshots/` |
 | Frontend type-check, unit tests (55) and production build | ✅ Pass |
 | Evaluation harness, end to end through the public API | ✅ Run; results in `evaluation/results/` |
-| GitHub Actions workflow | ⚠️ **Not run yet**: it runs when the repository is pushed. `actionlint` 1.7.12 reports no issues (run without shellcheck). Its checks were run locally as above, except the Docker job. |
+| GitHub Actions workflow | ⚠️ Runs on every push to `main`. On the latest run, the backend, frontend, real-services and diagram jobs pass, and the Docker job fails (next row). `actionlint` 1.7.12 reports no issues (run without shellcheck). |
 | Anthropic / OpenAI clients | ⚠️ Tested against mocked SDK clients only, never against the live APIs (no keys were available) |
-| `docker compose`, both Dockerfiles | ⚠️ **Not built or run.** No Docker engine was available. Treat the first `docker compose up` as a test and check `docker compose logs`. |
+| `docker compose`, both Dockerfiles | ⚠️ **Not passing yet.** No Docker engine was available locally, so it runs only in CI. There both images build, all six containers start and the API reports healthy, but `docker compose up --wait` still exits with an error, and the smoke test through nginx has not run. On failure, CI posts the Compose output and service logs as annotations. |
 
 How the local services differed from the Compose stack:
 

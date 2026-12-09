@@ -126,6 +126,10 @@ query ─┬─ embed → Qdrant top-N (owner filter) ────────�
 - **Keyword search:** BM25 over chunk text read from the relational DB for the same scope. The index
   is cached per scope and keyed by a corpus signature, so it is rebuilt only when the user's documents
   change.
+  - Words are runs of Unicode letters (`rag/text.py`), folded to lower case without accents, so
+    "Café" matches "cafe" and Cyrillic or Greek text is searchable. Chinese, Japanese and Korean runs
+    are indexed as overlapping character pairs, because they have no spaces between words.
+  - There is no stemming and the stopword list is English.
 - **Hybrid search:** both lists (`retrieval_candidate_k`, 30 each) are fused with RRF.
 - **Reranking** is set by `RERANKER`:
   - `heuristic` (default) blends fusion rank, query-term coverage, phrase matches and semantic
@@ -187,7 +191,7 @@ flowchart TD
 | `semantic_search` | Vector-only retrieval, used for paraphrased follow-ups |
 | `keyword_search` | BM25-only retrieval, used for exact names, codes and figures |
 | `document_comparison` | Gathers evidence per document and per aspect, aligns positions, flags numeric disagreement as contradictions |
-| `summarization` | Samples chunks evenly across each document (not just query hits) and writes a cited executive summary |
+| `summarization` | Samples chunks evenly from the start to the end of each document, keeps the passages the question points at, and writes a cited executive summary. Under a tight budget it thins the middle of the longest document first |
 | `report_generation` | Turns grounded findings into a structured, cited report (sections, findings, contradictions, limitations) |
 | `source_verification` | Scores each cited claim against the chunk it cites; reports uncited factual sentences |
 
@@ -218,6 +222,10 @@ the server has configured:
     carrying the citation of the chunk it came from.
   - Confidence is coverage-based: the share of the question's content terms found in quoted sentences.
     `high` also requires quotes from at least two documents.
+  - In research mode it adds facet sections: key findings, risks and limitations, supporting figures
+    and main themes. A facet quotes only documents that answered a main section or that cover the
+    question's subject, so an answer about one trial does not pick up risks from an unrelated
+    document. Facets do not count toward confidence.
   - The UI, the reports and the exports label it "Extractive demo (no LLM)" everywhere, so it is never
     mistaken for synthesis.
 
@@ -229,7 +237,9 @@ Citations are *derived*, never generated:
    tool calls are merged.
 2. For synthesis, `select()` takes the best item per sub-question first, for coverage, then fills by
    score up to the token budget.
-3. The engine may only write markers such as `[3]` that refer to numbers it was given.
+3. The engine may only write markers such as `[3]` that refer to numbers it was given. A document's
+   own footnote markers (for example "[2]" in a paper) are stripped from evidence before it reaches
+   the engine and from quoted sentences, so they cannot be mistaken for citations.
 4. `finalize_citations()` renumbers markers in order of first appearance. **Unknown numbers are
    stripped and recorded as `invalid_refs`.** Every remaining marker maps to a real chunk, with its
    document id, page range, character offsets, section and quote.
@@ -249,7 +259,16 @@ verdict  = supported ≥ 0.55 > partially_supported ≥ 0.30 > unsupported
 
 Factual-looking sentences without a marker are reported as `uncited`. With an LLM configured and
 `AGENT_VERIFY_WITH_LLM=true`, claims that are not fully supported get an LLM-as-judge second opinion,
-recorded as `method="llm"`. The run's **support score** is shown on every answer.
+recorded as `method="llm"`. Its verdict feeds the support score on the same scale as the lexical
+check. The run's **support score** is shown on every answer.
+
+Verification fails closed:
+
+- If the LLM review errors, the lexical and semantic verdicts stand, the output records
+  `llm_review="failed"`, the answer gets a limitation saying which claims went unreviewed, and
+  confidence drops one level.
+- If verification cannot run at all, the answer says its claims were not checked against their
+  sources, and confidence is `low`.
 
 ## 6. Live execution timeline (SSE)
 
@@ -321,8 +340,14 @@ recorded as `method="llm"`. The run's **support score** is shown on every answer
 
 ## 10. Known limitations
 
-- **Docker:** the Docker Compose stack has not been run by the author; no Docker engine was available
-  in the development environment. Everything else was verified locally (see [DEPLOYMENT.md](DEPLOYMENT.md)).
+- **Docker:** no Docker engine was available in the development environment, so the Compose stack is
+  checked only in CI. There the images build and all six containers start with a healthy API, but
+  the Docker job does not pass yet: `docker compose up --wait` still exits with an error that is
+  being investigated. Everything else was verified locally (see [DEPLOYMENT.md](DEPLOYMENT.md)).
+- **Languages:** search, verification and the extractive engine handle any Unicode text, but there is
+  no stemming, the stopword list is English, and the default embedding model (`bge-small-en-v1.5`)
+  is English-only, so semantic search in other languages is weak. The evaluation set is English, so
+  none of this is measured; a test with one Russian document is the only check.
 - **LLM path:** the Anthropic and OpenAI paths are covered by unit and integration tests against
   mocked SDK clients. They have not been exercised against the live APIs, and no LLM-path benchmark
   numbers exist.

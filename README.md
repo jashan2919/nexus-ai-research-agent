@@ -149,12 +149,13 @@ docker compose up -d --build
 # open http://localhost:8080
 ```
 
-> **The Compose stack and Dockerfiles have not been run by the author**: no Docker engine was
-> available. The services they start were run outside Docker, on Windows builds: PostgreSQL 16,
-> Qdrant 1.20, Redis 7.4, a Celery worker, and nginx with this repository's site config. The API ran in
-> production mode behind that nginx, and the smoke test passed. See
-> [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for configuration, the production checklist and exactly
-> what was verified.
+> **The Compose stack is not verified end to end yet.** No Docker engine was available on the
+> author's machine, so it runs only in CI. There the images build, all six containers start and the
+> API reports healthy, but the Docker job still fails at `docker compose up --wait`. The same
+> services were also run outside Docker, on Windows builds: PostgreSQL 16, Qdrant 1.20, Redis 7.4, a
+> Celery worker, and nginx with this repository's site config. The API ran in production mode behind
+> that nginx, and the smoke test passed. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for
+> configuration, the production checklist and exactly what was verified.
 
 ### Checking a deployment
 
@@ -177,8 +178,8 @@ starts a demo workspace and checks the demo end to end.
 - a Docker Compose build, start and smoke test through nginx;
 - rendering every Mermaid diagram.
 
-The workflow itself has not run yet; it runs once the repository is pushed to GitHub. Its checks were
-run locally on Windows, against native builds of the services, except the Docker job. See [CONTRIBUTING.md](CONTRIBUTING.md) for running each step yourself.
+The workflow runs on every push to `main`. On the latest run, four jobs pass: backend, frontend,
+real services, and diagrams. The Docker job fails; see Known limitations. See [CONTRIBUTING.md](CONTRIBUTING.md) for running each step yourself.
 
 ## Security
 
@@ -238,7 +239,11 @@ docs/           Architecture, API, deployment, interview guide, screenshots, sam
 
 - **LLM path:** the Anthropic and OpenAI paths are covered by mocked-client tests only. They have not
   been run against the live APIs.
-- **Docker:** the Compose stack and Dockerfiles have not been built or run.
+- **Docker:** the Compose stack builds and starts in CI, but the CI Docker job does not pass yet
+  (`docker compose up --wait` exits with an error), so it is not verified end to end.
+- **Languages:** search and answer checks handle any Unicode text, but there is no stemming, the
+  stopword list is English, and the default embedding model is English-only. The evaluation is
+  English only.
 - **Demo mode** quotes sentences and does not paraphrase, so it struggles when a question's wording
   differs from the document's. Its support check is precision-first:
   - it often answers "no direct answer" to a paraphrased question it could have answered;
