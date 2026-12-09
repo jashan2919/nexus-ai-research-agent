@@ -200,9 +200,10 @@ Say these before you're asked:
 - **The numbers are development-set numbers, and the held-out set is not fully blind.** I wrote both
   sets, and the held-out baseline motivated the last round of changes. Expect lower scores on unseen
   data.
-- **Unverified paths.** The live LLM path and Docker Compose were not run: no API key and no Docker
-  engine were available. The LLM clients are tested against mocked SDKs. PostgreSQL, Qdrant, Redis,
-  Celery and nginx *were* run, as native Windows builds, and the smoke test passed against them.
+- **Unverified paths.** The live LLM path was not run because no API key was available; the LLM
+  clients are tested against mocked SDKs. Docker Compose was not run on my machine, which had no
+  Docker engine. CI builds it on every push, waits for every container to be healthy and runs the
+  smoke test through nginx. It has not been deployed to a live server.
 - **Comparisons can include loosely related documents.** In the demo, the battery-efficiency
   comparison also pulls in a procurement memo that mentions batteries.
 - **No OCR.** A PDF of scanned images fails with an explicit "OCR is not supported" message.
@@ -214,8 +215,7 @@ Say these before you're asked:
 2. Replace the demo engine's term-coverage check with an entailment (NLI) model, to answer
    paraphrases without letting near-misses through. Measure it on a held-out set written by someone
    else.
-3. Push to GitHub and get the CI workflow green, including its Docker Compose job, which has never
-   run.
+3. Deploy the Compose stack to a server behind TLS, and run the smoke test against the live URL.
 4. Move keyword search to Qdrant sparse vectors or Postgres full-text search, so BM25 scales beyond
    in-process indexes.
 5. Add refresh tokens, password change and account deletion.

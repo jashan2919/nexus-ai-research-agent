@@ -341,9 +341,9 @@ Verification fails closed:
 ## 10. Known limitations
 
 - **Docker:** no Docker engine was available in the development environment, so the Compose stack is
-  checked only in CI. There the images build and all six containers start with a healthy API, but
-  the Docker job does not pass yet: `docker compose up --wait` still exits with an error that is
-  being investigated. Everything else was verified locally (see [DEPLOYMENT.md](DEPLOYMENT.md)).
+  verified only in CI. There the images build, all six containers become healthy, and the smoke
+  test passes through nginx. It has not been deployed to a live server. Everything else was
+  verified locally (see [DEPLOYMENT.md](DEPLOYMENT.md)).
 - **Languages:** search, verification and the extractive engine handle any Unicode text, but there is
   no stemming, the stopword list is English, and the default embedding model (`bge-small-en-v1.5`)
   is English-only, so semantic search in other languages is weak. The evaluation set is English, so

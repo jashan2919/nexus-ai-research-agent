@@ -7,7 +7,7 @@ NEXUS runs in two shapes with the same code:
 | Use for | Development, demos, evaluation | A production-style single host |
 | Services | One Python process + Vite | nginx, API, Celery worker, PostgreSQL, Redis, Qdrant |
 | Storage | SQLite + embedded Qdrant under `DATA_DIR` | Docker volumes |
-| Verified by the author | **Yes**: test suite, evaluation, manual UI testing | **Not yet**: it runs only in CI, where the Docker job still fails (see [§3](#3-verification-status)) |
+| Verified by the author | **Yes**: test suite, evaluation, manual UI testing | **In CI only**: build, health checks and the smoke test through nginx (see [§3](#3-verification-status)) |
 
 ## 1. Local mode (no Docker)
 
@@ -153,9 +153,9 @@ This is what was actually exercised before release, on one Windows 11 machine (P
 | Full UI flows in a browser through that nginx, including the public demo | ✅ Done; screenshots in `docs/screenshots/` |
 | Frontend type-check, unit tests (55) and production build | ✅ Pass |
 | Evaluation harness, end to end through the public API | ✅ Run; results in `evaluation/results/` |
-| GitHub Actions workflow | ⚠️ Runs on every push to `main`. On the latest run, the backend, frontend, real-services and diagram jobs pass, and the Docker job fails (next row). `actionlint` 1.7.12 reports no issues (run without shellcheck). |
+| GitHub Actions workflow | ✅ Runs on every push to `main`; all five jobs pass. `actionlint` 1.7.12 reports no issues (run without shellcheck). |
 | Anthropic / OpenAI clients | ⚠️ Tested against mocked SDK clients only, never against the live APIs (no keys were available) |
-| `docker compose`, both Dockerfiles | ⚠️ **Not passing yet.** No Docker engine was available locally, so it runs only in CI. There both images build, all six containers start and the API reports healthy, but `docker compose up --wait` still exits with an error, and the smoke test through nginx has not run. On failure, CI posts the Compose output and service logs as annotations. |
+| `docker compose`, both Dockerfiles | ✅ **In CI only** (GitHub Actions, Ubuntu 24.04). No Docker engine was available locally. CI builds both images and waits for all six containers to report healthy. It then runs `scripts/smoke_test.py --demo --web --rate-limit` through nginx, which passes, and checks that `api`, `worker` and `web` run as non-root. On failure, CI posts the Compose output and service logs as annotations. Not yet deployed to a live server. |
 
 How the local services differed from the Compose stack:
 
