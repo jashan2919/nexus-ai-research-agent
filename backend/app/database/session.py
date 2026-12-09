@@ -36,10 +36,14 @@ def build_engine(database_url: str) -> Engine:
             database_url,
             connect_args={"check_same_thread": False, "timeout": 30},
             pool_pre_ping=True,
+            hide_parameters=True,
         )
         event.listen(engine, "connect", _sqlite_pragmas)
         return engine
-    return create_engine(database_url, pool_pre_ping=True, pool_size=10, max_overflow=20, pool_recycle=1800)
+    # hide_parameters: a failed statement's error message would otherwise carry its bound values
+    # (chunk text, password hashes) into the logs.
+    return create_engine(database_url, pool_pre_ping=True, pool_size=10, max_overflow=20, pool_recycle=1800,
+                         hide_parameters=True)
 
 
 def init_db(settings: Settings) -> Engine:

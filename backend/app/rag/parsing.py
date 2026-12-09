@@ -16,6 +16,12 @@ from app.core.errors import DocumentProcessingError, UnsupportedMediaTypeError
 
 logger = logging.getLogger(__name__)
 
+# DOCX limits, checked on the zip directory before anything is decompressed. python-docx parses every
+# XML part into an lxml tree at roughly 15x the XML's size, so the XML budget bounds worker memory
+# (about 250 MB at the limit). Text-heavy documents of several hundred pages stay well under it.
+MAX_DOCX_XML_BYTES = 16 * 1024 * 1024
+MAX_DOCX_TOTAL_BYTES = 100 * 1024 * 1024  # images and other binary parts are held in memory as-is
+
 SUPPORTED_TYPES: dict[str, str] = {
     "pdf": "application/pdf",
     "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -122,8 +128,9 @@ def _extract_docx(path: Path) -> ExtractedDocument:
     with zipfile.ZipFile(path) as zf:
         if "word/document.xml" not in zf.namelist():
             raise DocumentProcessingError("DOCX archive is missing word/document.xml")
-        total = sum(info.file_size for info in zf.infolist())
-        if total > 200 * 1024 * 1024:  # zip-bomb guard
+        entries = zf.infolist()
+        xml_bytes = sum(i.file_size for i in entries if i.filename.lower().endswith((".xml", ".rels")))
+        if xml_bytes > MAX_DOCX_XML_BYTES or sum(i.file_size for i in entries) > MAX_DOCX_TOTAL_BYTES:
             raise DocumentProcessingError("DOCX expands to an unreasonable size")
 
     document = docx.Document(str(path))
