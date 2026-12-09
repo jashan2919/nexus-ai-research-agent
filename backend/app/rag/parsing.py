@@ -135,6 +135,10 @@ def _extract_docx(path: Path) -> ExtractedDocument:
 
     document = docx.Document(str(path))
     pages: list[list[str]] = [[]]
+    # True while the current page was opened by a hard break and has had no content yet. Word also marks
+    # where it rendered that same break (w:lastRenderedPageBreak in the next paragraph), which must not
+    # open a second page. A further hard break, though, is a real blank page and is kept.
+    opened_by_break = False
     body = document.element.body
     for block in body.iterchildren():
         tag = block.tag
@@ -143,25 +147,31 @@ def _extract_docx(path: Path) -> ExtractedDocument:
             style = block.find(f"{qn('w:pPr')}/{qn('w:pStyle')}")
             style_name = style.get(qn("w:val")) if style is not None else ""
             # Word records where it last rendered a page break: the paragraph starts a new page.
-            if any(True for _ in block.iter(qn("w:lastRenderedPageBreak"))) and pages[-1]:
+            if any(True for _ in block.iter(qn("w:lastRenderedPageBreak"))) and not opened_by_break and pages[-1]:
                 pages.append([])
             if text.strip():
                 if style_name and style_name.lower().startswith(("heading", "title")):
                     text = "\n" + text.strip() + "\n"
                 pages[-1].append(text)
-            # An explicit (hard) page break ends the current page.
-            if any(br.get(qn("w:type")) == "page" for br in block.iter(qn("w:br"))) and pages[-1]:
+                opened_by_break = False
+            # An explicit (hard) page break ends the current page, even an empty one.
+            if any(br.get(qn("w:type")) == "page" for br in block.iter(qn("w:br"))):
                 pages.append([])
+                opened_by_break = True
         elif tag == qn("w:tbl"):
             for row in block.iter(qn("w:tr")):
                 cells = ["".join(t.text or "" for t in cell.iter(qn("w:t"))).strip() for cell in row.iter(qn("w:tc"))]
                 if any(cells):
                     pages[-1].append(" | ".join(cells))
-    page_texts = [PageText(i, "\n".join(p)) for i, p in enumerate(pages, start=1) if p or i == 1]
+                    opened_by_break = False
+    while len(pages) > 1 and not pages[-1]:  # a break at the very end opens no real page
+        pages.pop()
+    # Blank pages stay in the list, so every later page keeps its real number.
+    page_texts = [PageText(i, "\n".join(p)) for i, p in enumerate(pages, start=1)]
     title = (document.core_properties.title or "").strip() or None
     if not any(p.text.strip() for p in page_texts):
         raise DocumentProcessingError("DOCX contains no text")
-    return ExtractedDocument([PageText(i, p.text) for i, p in enumerate(page_texts, start=1)], title)
+    return ExtractedDocument(page_texts, title)
 
 
 def _extract_txt(path: Path) -> ExtractedDocument:
