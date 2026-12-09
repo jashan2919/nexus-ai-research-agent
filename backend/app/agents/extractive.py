@@ -12,6 +12,7 @@ import logging
 import math
 import re
 from collections import Counter
+from dataclasses import dataclass
 
 from app.agents.evidence import EvidenceItem
 from app.agents.reasoning import DocInfo, HistoryTurn, sanitize_plan
@@ -62,6 +63,117 @@ _ASPECT_RE = re.compile(r"\b(?:in terms of|regarding|with respect to|on|about)\s
 _DISPUTE_RE = re.compile(
     r"\b(?:lower|higher|less|greater|more|smaller|larger) than\b|\brather than\b|\binstead of\b|\bdiffer\w*\b"
     r"|\bdiscrepanc\w*|\boverstat\w*|\bunderstat\w*|\bcontrary to\b|\bincorrect\w*|\binaccura\w*", re.I)
+
+# --- Answer support -------------------------------------------------------------------------
+# The engine states an answer only when the evidence supports it; otherwise it says so and shows
+# the closest passages as related context. Three checks, all cheap and explainable:
+#   1. coverage: some retrieved passage covers the question's specific words, each weighted by how
+#      rare it is among the retrieved passages (a plant's name recurs everywhere and proves little;
+#      "warranty period" or "chief executive" is what the question is actually about);
+#   2. a calendar year in the question must appear in the passage the answer is quoted from;
+#   3. a question asking for a quantity or a date must be answered by a sentence that states one.
+# Measured on the development set before choosing this design: neither absolute embedding
+# similarity nor cross-encoder scores separated paraphrased answers from unanswerable near-misses,
+# so the engine favours precision. See evaluation/README.md.
+SUPPORT_THRESHOLD = 0.4
+# Words that shape a question rather than say what it is about ("how *many*", "what *kind* of").
+_QUESTION_FORM_TERMS = frozenset(content_terms(
+    "many much long large big often quickly fast soon far old kind type sort exactly actually happen get "
+    "make take give tell say describe explain mention someone anyone anything something"))
+_YEAR_RE = re.compile(r"\b(?:19|20)\d{2}\b")
+_MEASURES = (r"efficiency|rate|ratio|percentage|percent|share|proportion|fraction|figure|number|amount|total|cost"
+             r"|price|revenue|capacity|factor|availability|size|length|duration|period|budget|value|count|score")
+_QUANTITY_RE = re.compile(
+    rf"^\s*(?:how (?:many|much|long|large|big|high|low|far|often|quickly|fast|soon|old)\b"
+    rf"|(?:what|which)(?:\s+[\w'-]+){{0,3}}?\s+(?:{_MEASURES})\b)", re.I)
+_WHEN_RE = re.compile(r"^\s*(?:when\b|(?:on |in )?what (?:date|day|month|year|time)\b)", re.I)
+_NUMBER_WORDS = frozenset(words(
+    "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen "
+    "eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred thousand million billion "
+    "half dozen twice double triple"))
+_DATE_WORDS = frozenset(words(
+    "january february march april may june july august september october november december quarter week weekday "
+    "weekend daily weekly monthly annually yearly morning afternoon evening night noon midnight summer winter "
+    "spring autumn"))
+
+
+def _expected_answer(question: str) -> str | None:
+    """"figure" for how-many/how-much/what-rate questions, "date" for when-questions, else None."""
+    if _WHEN_RE.match(question):
+        return "date"
+    if _QUANTITY_RE.match(question):
+        return "figure"
+    return None
+
+
+def _states(sentence: str, expected: str | None) -> bool:
+    """Does the sentence state the kind of value the question asks for?"""
+    if expected is None:
+        return True
+    tokens = set(words(sentence))
+    if any(ch.isdigit() for ch in sentence) or tokens & _NUMBER_WORDS:
+        return True
+    return expected == "date" and bool(tokens & _DATE_WORDS)
+
+
+def _paragraphs(text: str) -> list[str]:
+    return [" ".join(p.split()) for p in re.split(r"\n\s*\n", text) if p.strip()] or [" ".join(text.split())]
+
+
+def _or_list(items: list[str]) -> str:
+    """'“a”', '“a” or “b”', '“a”, “b” or “c”'."""
+    quoted = [f"“{i}”" for i in items]
+    return quoted[0] if len(quoted) == 1 else f"{', '.join(quoted[:-1])} or {quoted[-1]}"
+
+
+NOT_FOUND_LEAD = "**No direct answer in the documents.**"
+_GENERIC_WORDS = frozenset(words(
+    "away come comes came going goes gone still finally really thing things number numbers part one ones way "
+    "need needs allowed people someone anyone something anything kind sort exactly actually"))
+# Planner facets added for research and summary modes: labels, not the user's questions.
+_FACET_LABELS = frozenset({"Key findings", "Risks and limitations", "Supporting figures", "Main themes"})
+
+
+@dataclass
+class _Support:
+    """How well the evidence supports an answer to one (sub-)question."""
+
+    score: float  # weighted coverage of the question's words by the best passage, 0..1
+    ok: bool
+    note: str  # why the evidence does not answer the question; empty when ok
+
+
+class _Focus:
+    """The words a question is about, weighted by rarity among the retrieved passages."""
+
+    def __init__(self, question: str, evidence: list[EvidenceItem], naming: set[str]) -> None:
+        self.words = question
+        terms = list(dict.fromkeys(content_terms(question)))
+        terms = [t for t in terms if t not in _QUESTION_FORM_TERMS] or terms
+        pool: dict[str, list[set[str]]] = {}
+        for item in evidence:
+            if item.chunk.chunk_id not in pool:
+                pool[item.chunk.chunk_id] = [set(content_terms(p)) for p in _paragraphs(item.chunk.text)]
+        paragraphs = [p for ps in pool.values() for p in ps]
+        n = len(paragraphs)
+        # Document-naming words count a quarter: in a question they mostly say which documents are meant.
+        self.weights = {t: math.log(1 + n / (1 + sum(t in p for p in paragraphs))) * (0.25 if t in naming else 1.0)
+                        for t in terms}
+        self.total = sum(self.weights.values()) or 1.0
+        self.years = set(_YEAR_RE.findall(question))
+
+    def coverage(self, terms: set[str]) -> float:
+        return sum(w for t, w in self.weights.items() if t in terms) / self.total
+
+    def missing(self, covered: set[str]) -> list[str]:
+        """The question's own words (not stems) for the heaviest terms no passage contains. Only for
+        the user-facing note: short or generic words ("go", "away", "number") would read as noise."""
+        absent = {t for t in self.weights if t not in covered and self.weights[t] >= 0.5 * max(self.weights.values())}
+        out: list[str] = []
+        for w in words(self.words):
+            if stem(w) in absent and w not in out and len(w) > 3 and w not in _GENERIC_WORDS:
+                out.append(w)
+        return out[:4]
 
 
 def _topic_words(text: str, limit: int = 6) -> str:
@@ -138,13 +250,30 @@ def _clean_sentence(text: str) -> str:
     return _LIST_MARKER_RE.sub("", " ".join(text.replace("…", " ").split()).strip())
 
 
+def _drop_heading_lines(segment: str) -> str:
+    """Remove heading lines that sit directly above body text ("Section 2: Storage\\nThe facility ..."),
+    which sentence splitting would otherwise glue onto the next sentence. PDF text often has no
+    blank line after a heading. A line counts as a heading only after a line that ended a sentence,
+    so a wrapped line in the middle of a sentence is never dropped."""
+    out: list[str] = []
+    after_sentence_end = True
+    for line in segment.split("\n"):
+        stripped = line.strip()
+        if stripped and after_sentence_end and is_heading(stripped):
+            continue
+        out.append(line)
+        if stripped:
+            after_sentence_end = stripped[-1] in ".!?:"
+    return "\n".join(out)
+
+
 def _evidence_sentences(text: str) -> list[str]:
     """Sentences of a (possibly compressed) evidence text. Compression marks dropped spans with
     an ellipsis, which is a hard boundary: text on either side was not contiguous in the source.
     Heading lines are not statements and are skipped."""
     out: list[str] = []
     for segment in text.split("…"):
-        for sent in sentences(segment):
+        for sent in sentences(_drop_heading_lines(segment)):
             if not is_heading(sent):
                 cleaned = _clean_sentence(sent)
                 if cleaned:
@@ -166,6 +295,7 @@ class ExtractiveReasoningEngine:
         # questions; the lexical hashing embedder adds nothing over term overlap, so skip it.
         self._embedder = embedder if embedder is not None and embedder.is_semantic else None
         self._vectors: dict[str, list[float]] = {}
+        self._paragraph_cache: dict[str, list[str]] = {}
 
     def _semantic_scores(self, query: str, texts: list[str]) -> list[float] | None:
         """Query-sentence cosine similarity, min-max scaled to 0..1 within this candidate set."""
@@ -272,8 +402,16 @@ class ExtractiveReasoningEngine:
         )
 
     # ------------------------------------------------------------- sentence picking
-    def _rank_sentences(self, query: str, items: list[EvidenceItem], *,
-                        prefer_figures: bool = False) -> list[tuple[float, str, EvidenceItem]]:
+    def _paragraph_of(self, sentence: str, item: EvidenceItem) -> str:
+        """The paragraph of the source chunk a quoted sentence comes from (the sentence itself if not found)."""
+        paragraphs = self._paragraph_cache.get(item.chunk.chunk_id)
+        if paragraphs is None:
+            paragraphs = self._paragraph_cache[item.chunk.chunk_id] = _paragraphs(item.chunk.text)
+        return next((p for p in paragraphs if sentence in p), sentence)
+
+    def _rank_sentences(self, query: str, items: list[EvidenceItem], *, prefer_figures: bool = False,
+                        focus: _Focus | None = None,
+                        expected: str | None = None) -> list[tuple[float, str, EvidenceItem]]:
         q_terms = set(content_terms(query))
         # Document-naming words ("Helios Ridge annual report") count a quarter of a content word,
         # so a byline that repeats the name cannot outrank the sentence that answers the question.
@@ -285,36 +423,85 @@ class ExtractiveReasoningEngine:
                       if len(terms := set(content_terms(sent))) >= 3]
         # The embedding query drops naming words entirely: embedded, "annual report" makes a
         # title page or byline look like the closest match to any question about the report.
-        focus = " ".join(w for w in words(query) if stem(w) not in naming) or query
-        semantic = self._semantic_scores(focus, [c[0] for c in candidates])
+        embed_query = " ".join(w for w in words(query) if stem(w) not in naming) or query
+        semantic = self._semantic_scores(embed_query, [c[0] for c in candidates])
         ranked: list[tuple[float, str, EvidenceItem]] = []
         for i, (sent, item, terms) in enumerate(candidates):
-            lexical = sum(weight[t] for t in q_terms & terms) / total
-            # A quoted sentence must share at least one word with the question. Semantic similarity
-            # only orders those candidates: it is min-max scaled within the set, so on its own the
-            # least-bad unrelated sentence would look like a strong match (measured on the eval set:
-            # admitting such sentences lowered answer-fact recall from 0.725 to 0.713 with bge).
-            if lexical == 0:
+            context = 0.0
+            if focus is None:
+                lexical = sum(weight[t] for t in q_terms & terms) / total
+            else:
+                # Rare question words weigh more, and the paragraph around the sentence counts too:
+                # "summer working hours were shifted" answers a question about heat and crews because
+                # its paragraph is about heat exposure during maintenance.
+                lexical = focus.coverage(terms)
+                paragraph = self._paragraph_of(sent, item)
+                context = focus.coverage(set(content_terms(paragraph)))
+                if focus.years and not focus.years <= set(_YEAR_RE.findall(paragraph)):
+                    context -= 0.25
+            # A quoted sentence must share a word with the question, or sit in a passage that covers it.
+            # Semantic similarity only orders candidates: it is min-max scaled within the set, so on its
+            # own the least-bad unrelated sentence would look like a strong match (measured on the eval
+            # set: admitting such sentences lowered answer-fact recall from 0.725 to 0.713 with bge).
+            if lexical == 0 and context < SUPPORT_THRESHOLD:
                 continue
             # Comparisons are about concrete values: a sentence stating a figure gets a small edge.
             prior = 0.3 * (item.score / max_score) + (0.15 if prefer_figures and _figures(sent) else 0.0)
             score = lexical + prior if semantic is None else 0.5 * lexical + 0.5 * semantic[i] + prior
+            score += 0.25 * context
+            if not _states(sent, expected):  # a how-many question is not answered by a sentence without a number
+                score -= 0.25
             ranked.append((score, sent, item))
         ranked.sort(key=lambda r: -r[0])
         return ranked
 
     def _pick(self, query: str, items: list[EvidenceItem], n: int, used: list[set[str]], *,
-              prefer_figures: bool = False) -> list[tuple[str, int]]:
+              prefer_figures: bool = False, focus: _Focus | None = None,
+              expected: str | None = None) -> list[tuple[str, int]]:
         picked: list[tuple[str, int]] = []
-        for _, sent, item in self._rank_sentences(query, items, prefer_figures=prefer_figures):
+        ranked = self._rank_sentences(query, items, prefer_figures=prefer_figures, focus=focus, expected=expected)
+        anchor: str | None = None
+        while ranked and len(picked) < n:
+            if anchor is not None:
+                # An answer often continues in the passage that introduced it ("... heat exposure during
+                # summer maintenance. In response, working hours were shifted ..."), so after the first
+                # pick a sentence from the same paragraph gets an edge over one from elsewhere.
+                ranked.sort(key=lambda r: -(r[0] + (0.3 if self._paragraph_of(r[1], r[2]) == anchor else 0.0)))
+            _, sent, item = ranked.pop(0)
             terms = set(content_terms(sent))
             if any(_jaccard(terms, u) > 0.6 for u in used):
                 continue
             used.append(terms)
             picked.append((sent, item.ref))
-            if len(picked) >= n:
-                break
+            if focus is not None and anchor is None:
+                anchor = self._paragraph_of(sent, item)
         return picked
+
+    def _support(self, focus: _Focus, items: list[EvidenceItem], picked: list[tuple[str, int]],
+                 expected: str | None) -> _Support:
+        """Does the evidence answer this (sub-)question? See SUPPORT_THRESHOLD for the checks."""
+        by_ref = {i.ref: i for i in items}
+        paragraphs: dict[str, set[str]] = {}
+        for item in items:
+            for p in self._paragraph_cache.get(item.chunk.chunk_id) or _paragraphs(item.chunk.text):
+                paragraphs.setdefault(p, set(content_terms(p)))
+        best = max((focus.coverage(t) for t in paragraphs.values()), default=0.0)
+        if best < SUPPORT_THRESHOLD:
+            missing = focus.missing(set().union(*paragraphs.values()) if paragraphs else set())
+            note = (f"None of the retrieved passages mentions {_or_list(missing)}." if missing
+                    else "None of the retrieved passages covers what the question asks.")
+            return _Support(best, False, note)
+        if focus.years:
+            dated = [p for p in paragraphs if focus.years <= set(_YEAR_RE.findall(p))]
+            quoted = [self._paragraph_of(s, by_ref[r]) for s, r in picked if r in by_ref]
+            if not any(focus.coverage(paragraphs[p]) >= SUPPORT_THRESHOLD for p in dated) or \
+                    not any(focus.years <= set(_YEAR_RE.findall(p)) for p in quoted):
+                years = _or_list(sorted(focus.years))
+                return _Support(best, False, f"The passages about this do not refer to {years}.")
+        if expected and not any(_states(s, expected) for s, _ in picked):
+            kind = "a figure" if expected == "figure" else "a date"
+            return _Support(best, False, f"None of the retrieved passages states {kind} for it.")
+        return _Support(best, True, "")
 
     # ---------------------------------------------------------------- synthesis
     def synthesize(self, question: str, plan: ResearchPlan, evidence: list[EvidenceItem], *, mode: str,
@@ -328,12 +515,24 @@ class ExtractiveReasoningEngine:
         naming = _naming_terms(evidence)
         by_ref = {e.ref: e for e in evidence}
         answered: set[str] = set()
+        # Factual questions are gated on support (see SUPPORT_THRESHOLD); comparisons, summaries and
+        # research facets are not lookups of one fact, so they keep coverage-based confidence only.
+        gated = not plan.needs_comparison and not plan.needs_summary
+        supports: dict[str, _Support] = {}
         for st in plan.subtasks:
             items = [e for e in evidence if st.id in e.subtasks] or evidence
             # A comparison sub-question is a template ("What does each document say about X?") whose
             # words would match any sentence mentioning "document"; its search query is the substance.
             query = st.search_query if plan.needs_comparison else f"{st.question} {st.search_query}"
-            picked = self._pick(query, items, per_subtask, used, prefer_figures=plan.needs_comparison)
+            if gated and st.question not in _FACET_LABELS:
+                focus = _Focus(query, evidence, naming)
+                expected = _expected_answer(st.question)
+                picked = self._pick(query, items, per_subtask, used, focus=focus, expected=expected)
+                supports[st.id] = self._support(focus, items, picked, expected)
+                if not supports[st.id].ok:
+                    limitations.append(f"No direct answer found for: {st.question}")
+            else:
+                picked = self._pick(query, items, per_subtask, used, prefer_figures=plan.needs_comparison)
             sections.append((st, picked))
             # In a comparison the planner appends the documents' names to every aspect only to route
             # retrieval, so coverage is measured on the aspect. In any other question those words are
@@ -352,27 +551,48 @@ class ExtractiveReasoningEngine:
             answered = found
             cov = len(q_terms & found) / len(q_terms) if q_terms else 0.0
             coverages.append(cov)
-            if cov < 0.5:
+            if cov < 0.5 and st.id not in supports:
                 limitations.append(f"Limited evidence found for: {st.question}")
+
+        def unsupported(st: PlannedSubtask) -> _Support | None:
+            sup = supports.get(st.id)
+            return sup if sup is not None and not sup.ok else None
 
         parts = [DEMO_BANNER, ""]
         all_points: list[KeyPoint] = []
         if summary is not None:
             parts += ["### Executive summary", summary.executive_summary, ""]
         if len(sections) == 1 and not comparison:
-            body = " ".join(f"{s} [{ref}]" for s, ref in sections[0][1])
-            parts.append(body or "The documents in scope do not contain evidence that answers this question.")
+            st, picked = sections[0]
+            missing = unsupported(st)
+            if missing is not None:
+                # Say plainly that the question is not answered, and label the closest passages as context.
+                # The notice is the system speaking, not a claim from the documents, so it is a call-out
+                # (block quote) like the demo banner; claim checks skip block quotes.
+                parts.append(f"> {NOT_FOUND_LEAD} {missing.note}" + (
+                    " The closest passages are quoted below as related context; they do not answer the question."
+                    if picked else ""))
+                if picked:
+                    parts += [""] + [f"- {s} [{ref}]" for s, ref in picked]
+            else:
+                body = " ".join(f"{s} [{ref}]" for s, ref in picked)
+                parts.append(body or "The documents in scope do not contain evidence that answers this question.")
         else:
             for st, picked in sections:
                 # The executive summary already quotes some of these sentences; do not print them twice.
                 shown = [(s, r) for s, r in picked if summary is None or s not in summary.executive_summary]
-                if not shown:
+                missing = unsupported(st)
+                if not shown and missing is None:
                     continue
                 parts.append(f"### {st.question}")
+                if missing is not None:
+                    parts.append(f"> {NOT_FOUND_LEAD} {missing.note}" + (" Related context:" if shown else ""))
+                    if shown:
+                        parts.append("")
                 parts += [f"- {s} [{ref}]" for s, ref in shown]
                 parts.append("")
-        for _, picked in sections:
-            if picked:
+        for st, picked in sections:
+            if picked and unsupported(st) is None:  # related context is not a finding
                 all_points.append(KeyPoint(statement=f"{picked[0][0]} [{picked[0][1]}]", refs=[picked[0][1]]))
         # The comparison itself is returned as structured data (result.comparison) and rendered from
         # there by the UI and the report exporter, so it is not repeated in the answer text.
@@ -385,8 +605,11 @@ class ExtractiveReasoningEngine:
         sources = {by_ref[r].chunk.document_id for _, picked in sections for _, r in picked if r in by_ref}
         avg_cov = sum(coverages) / len(coverages) if coverages else 0.0
         has_content = any(picked for _, picked in sections)
-        if not has_content:
-            confidence = "low"
+        if not has_content or any(not s.ok for s in supports.values()):
+            confidence = "low"  # nothing found, or at least one part of the question is not answered
+        elif supports:
+            confidence = "high" if min(s.score for s in supports.values()) >= 0.75 and len(sources) >= 2 \
+                else "medium"
         elif avg_cov >= 0.85 and len(sources) >= 2:
             confidence = "high"
         elif avg_cov >= 0.5:
