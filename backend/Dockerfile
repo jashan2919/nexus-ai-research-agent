@@ -2,7 +2,7 @@
 # The same image runs the FastAPI server (default command) and the Celery worker
 # (docker-compose overrides the command). Python 3.11 matches the version the test
 # suite and evaluation were run with.
-FROM python:3.11-slim
+FROM python:3.13-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
