@@ -1,0 +1,55 @@
+name: Bug report
+description: Something does not work as documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Security problems: please do **not** open an issue. Use the Security tab → "Report a vulnerability" (see SECURITY.md).
+        Never paste API keys, tokens, passwords or private document text into an issue.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: A question, a sample document (synthetic, please), or an API request that triggers it.
+    validations:
+      required: true
+  - type: dropdown
+    id: setup
+    attributes:
+      label: How are you running NEXUS?
+      options:
+        - Docker Compose
+        - Local, no Docker (SQLite + embedded Qdrant)
+        - Local against PostgreSQL / Qdrant / Redis
+        - The public demo
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: engine
+    attributes:
+      label: Reasoning engine
+      options:
+        - Extractive demo (no API key)
+        - Anthropic
+        - OpenAI
+        - Not relevant
+  - type: input
+    id: version
+    attributes:
+      label: Commit
+      description: Output of `git rev-parse --short HEAD`.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs and request id
+      description: The `X-Request-ID` of a failing request and the matching log lines. Logs never contain document text, but check for anything private before pasting.
+      render: text
