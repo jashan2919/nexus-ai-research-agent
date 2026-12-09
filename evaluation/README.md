@@ -9,7 +9,7 @@ report and can be recomputed from that run's JSONL files. A few figures in "What
 caught" come from intermediate development runs whose reports were not kept; they are marked as such.
 
 - Latest reports:
-  - development set: [`results/LATEST.md`](results/LATEST.md) (run `20261209-052713`);
+  - development set: [`results/LATEST.md`](results/LATEST.md) (run `20261209-070428`);
   - held-out set: [`results/LATEST-qa_holdout.md`](results/LATEST-qa_holdout.md) (run `20261209-053453-qa_holdout`).
 - Earlier runs, kept for comparison:
   - the baseline [`20261208-140958-baseline`](results/20261208-140958-baseline/report.md);
@@ -20,6 +20,8 @@ caught" come from intermediate development runs whose reports were not kept; the
     (high to medium, fix 13) differ.
   - [`20261208-184653-qa_holdout`](results/20261208-184653-qa_holdout/report.md), the held-out
     baseline, run before round 3.
+  - [`20261209-052713`](results/20261209-052713/report.md), the last run before round 4. The
+    "Results" section below comes from it. `070428` reproduces its quality metrics; see round 4.
 
 ## Running it
 
@@ -388,8 +390,43 @@ Regressions, kept and reported rather than tuned away:
   and it is that stray sentence that satisfies the "two documents" rule for high confidence
   (fix 13).
 
+### Round 4: critical fixes (`20261209-052713` → `20261209-070428`)
+
+Five fixes from the code audit:
+
+- verification that failed open;
+- source footnote markers such as "[2]" read as citations;
+- research-mode facets quoting off-topic documents;
+- summaries that never reached the end of a long document;
+- keyword search that found nothing in non-English text.
+
+On the development set they changed no quality metric in any config. Per question, the only
+difference besides timing is `hash` q17's verifier support score: 0.763 → 0.764. Agent p50 latency
+was 135 / 1,041 / 3,469 ms (`hash` / `bge` / `bge-ce`) against 108 / 1,103 / 3,886 ms. That is
+within the run-to-run variance noted below.
+
+This shows the fixes cause no regression here. It is not evidence that they help, because this set
+does not exercise them:
+
+- it has no summary questions;
+- its documents are short, English and free of footnote markers;
+- verification never fails during the run.
+
+Each fix is covered instead by a regression test that fails on the code before the fix:
+
+- `test_llm_verification_failure_fails_closed` and `test_verification_crash_lowers_confidence`;
+- `test_source_footnote_markers_never_become_citations`;
+- `test_research_mode_facets_stay_on_the_question_subject`;
+- `test_summary_reads_to_the_end_of_a_long_document`;
+- `test_non_english_document_is_searchable_and_answerable`.
+
 ## Limitations
 
+- **English only.** Every document and question is English. Non-English search is covered only by a
+  test with one Russian document, and the default embedding model (`bge-small-en-v1.5`) is
+  English-only, so semantic search on other languages is weak and unmeasured.
+- **Short documents only.** The 8 documents make 27 chunks in all, so whole-document summarization
+  is not measured here either.
 - **Small, synthetic and author-written.** 8 documents and 45 questions; the questions were written by
   the same author as the system. The results show relative differences between configurations and catch
   regressions. They are not comparable to public benchmarks (BEIR, MS MARCO, RAGAS suites).

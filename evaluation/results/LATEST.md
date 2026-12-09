@@ -1,6 +1,6 @@
 # NEXUS AI — Evaluation Results
 
-Generated 2026-12-09T05:27:13+00:00 by `evaluation/run_eval.py`. All numbers below were computed by the harness from the per-query files in this run's directory; nothing was entered by hand.
+Generated 2026-12-09T07:04:28+00:00 by `evaluation/run_eval.py`. All numbers below were computed by the harness from the per-query files in this run's directory; nothing was entered by hand.
 
 ## Setup
 
@@ -22,22 +22,22 @@ Generated 2026-12-09T05:27:13+00:00 by `evaluation/run_eval.py`. All numbers bel
 
 | Config | Variant | P@5 (ceiling) | R@5 | Hit@5 | nDCG@5 | MRR | Latency p50 / p95 (ms) |
 |---|---|---|---|---|---|---|---|
-| `hash` | keyword | 0.210 (0.23) | 0.925 | 0.925 | 0.800 | 0.770 | 15 / 27 |
-| `hash` | semantic | 0.195 (0.23) | 0.850 | 0.850 | 0.748 | 0.737 | 17 / 33 |
-| `hash` | hybrid | 0.210 (0.23) | 0.925 | 0.925 | 0.821 | 0.801 | 20 / 29 |
-| `hash` | hybrid+rerank | 0.210 (0.23) | 0.925 | 0.925 | 0.817 | 0.789 | 29 / 52 |
-| `bge` | keyword | 0.210 (0.23) | 0.925 | 0.925 | 0.800 | 0.770 | 33 / 77 |
-| `bge` | semantic | 0.205 (0.23) | 0.925 | 0.950 | 0.801 | 0.791 | 46 / 129 |
-| `bge` | hybrid | 0.215 (0.23) | 0.963 | 0.975 | 0.862 | 0.847 | 42 / 72 |
-| `bge` | hybrid+rerank | 0.225 (0.23) | 1.000 | 1.000 | 0.916 | 0.894 | 54 / 103 |
-| `bge-ce` | keyword | 0.210 (0.23) | 0.925 | 0.925 | 0.800 | 0.770 | 15 / 32 |
-| `bge-ce` | semantic | 0.205 (0.23) | 0.925 | 0.950 | 0.801 | 0.791 | 30 / 42 |
-| `bge-ce` | hybrid | 0.215 (0.23) | 0.963 | 0.975 | 0.862 | 0.847 | 30 / 42 |
-| `bge-ce` | hybrid+rerank | 0.225 (0.23) | 1.000 | 1.000 | 0.919 | 0.897 | 2668 / 3550 |
-| `bge-c150` | keyword | 0.205 (0.23) | 0.875 | 0.875 | 0.778 | 0.754 | 22 / 24 |
-| `bge-c150` | semantic | 0.210 (0.23) | 0.950 | 0.975 | 0.779 | 0.742 | 45 / 53 |
-| `bge-c150` | hybrid | 0.205 (0.23) | 0.912 | 0.925 | 0.808 | 0.799 | 47 / 53 |
-| `bge-c150` | hybrid+rerank | 0.220 (0.23) | 0.950 | 0.950 | 0.860 | 0.847 | 51 / 57 |
+| `hash` | keyword | 0.210 (0.23) | 0.925 | 0.925 | 0.800 | 0.770 | 18 / 22 |
+| `hash` | semantic | 0.195 (0.23) | 0.850 | 0.850 | 0.748 | 0.737 | 23 / 27 |
+| `hash` | hybrid | 0.210 (0.23) | 0.925 | 0.925 | 0.821 | 0.801 | 24 / 29 |
+| `hash` | hybrid+rerank | 0.210 (0.23) | 0.925 | 0.925 | 0.817 | 0.789 | 35 / 40 |
+| `bge` | keyword | 0.210 (0.23) | 0.925 | 0.925 | 0.800 | 0.770 | 19 / 42 |
+| `bge` | semantic | 0.205 (0.23) | 0.925 | 0.950 | 0.801 | 0.791 | 45 / 60 |
+| `bge` | hybrid | 0.215 (0.23) | 0.963 | 0.975 | 0.862 | 0.847 | 43 / 51 |
+| `bge` | hybrid+rerank | 0.225 (0.23) | 1.000 | 1.000 | 0.916 | 0.894 | 55 / 60 |
+| `bge-ce` | keyword | 0.210 (0.23) | 0.925 | 0.925 | 0.800 | 0.770 | 18 / 20 |
+| `bge-ce` | semantic | 0.205 (0.23) | 0.925 | 0.950 | 0.801 | 0.791 | 41 / 46 |
+| `bge-ce` | hybrid | 0.215 (0.23) | 0.963 | 0.975 | 0.862 | 0.847 | 42 / 50 |
+| `bge-ce` | hybrid+rerank | 0.225 (0.23) | 1.000 | 1.000 | 0.919 | 0.897 | 2213 / 2354 |
+| `bge-c150` | keyword | 0.205 (0.23) | 0.875 | 0.875 | 0.778 | 0.754 | 18 / 21 |
+| `bge-c150` | semantic | 0.210 (0.23) | 0.950 | 0.975 | 0.779 | 0.742 | 42 / 51 |
+| `bge-c150` | hybrid | 0.205 (0.23) | 0.912 | 0.925 | 0.808 | 0.799 | 47 / 52 |
+| `bge-c150` | hybrid+rerank | 0.220 (0.23) | 0.950 | 0.950 | 0.860 | 0.847 | 56 / 63 |
 
 P@5 is bounded by the ceiling in brackets: most questions have only one or two chunks in the whole index that contain gold evidence, so even a perfect ranking cannot fill the top 5 with relevant chunks. Recall, Hit, nDCG and MRR are the more informative columns here.
 
@@ -100,7 +100,7 @@ P@5 is bounded by the ceiling in brackets: most questions have only one or two c
 | System verifier support score (mean) | 0.791 | 0.879 | 0.877 |
 | Abstention on unanswerable (low confidence or no citations) | 0.800 | 0.800 | 0.800 |
 | Low-confidence rate on answerable | 0.350 | 0.350 | 0.350 |
-| Run latency p50 / p95 (ms) | 108 / 188 | 1103 / 2970 | 3886 / 7868 |
+| Run latency p50 / p95 (ms) | 135 / 259 | 1041 / 1786 | 3469 / 6013 |
 | LLM calls per run (mean) | 0.0 | 0.0 | 0.0 |
 | Input / output tokens per run (mean) | 0 / 0 | 0 / 0 | 0 / 0 |
 | Tool calls per run (mean) | 2.4 | 2.4 | 2.5 |
