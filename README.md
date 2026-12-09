@@ -5,7 +5,7 @@ research, searches your PDFs, Word files and text files, compares sources, and d
 claim links to the page and passage it came from, and every claim is checked against that passage
 before you see it.
 
-![Research workspace: a cross-document comparison with citations and the live agent trace](docs/screenshots/06-workspace-compare.png)
+![Research workspace: a cross-document comparison with citations and the live agent trace](docs/screenshots/06-workspace-compare.webp)
 
 ## What it does
 
@@ -46,30 +46,47 @@ Demo answers carry a visible banner, and the engine is labelled throughout the U
 exports. Add `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` for synthesized answers. The LLM engine uses the
 providers' native structured outputs.
 
+The extractive engine answers only when a passage covers the question's distinctive terms. Otherwise
+it says **No direct answer in the documents**, names what is missing, and shows the closest passages
+as labelled context. The trade-off this makes is measured below.
+
+### Public demo: no sign-up, no key
+
+**Try the live demo** on the landing page opens a temporary, isolated workspace.
+
+- It is seeded with nine sample documents, which index in the background.
+- Seven suggested questions each show one behaviour: two fact lookups, conflicting sources, a summary,
+  a two-document answer, a question the documents do not answer, and a planted prompt injection.
+  Each one is checked by an integration test.
+- The workspace and anything uploaded to it are deleted after `DEMO_TTL_MINUTES` (default 4 hours).
+
+See [docs/DEMO.md](docs/DEMO.md) for how it works and how to run it publicly.
+
 ## Measured results
 
-From [`evaluation/`](evaluation/README.md), run `20261208-170424`:
+From [`evaluation/`](evaluation/README.md): development run `20261209-052713` and held-out run
+`20261209-053453-qa_holdout`.
 
-- **Corpus:** 8 synthetic documents and 45 questions (40 answerable, 5 unanswerable).
+- **Corpus:** 8 synthetic documents. The development set has 45 questions (5 unanswerable). The
+  held-out set has 32 (8 unanswerable near-misses).
 - **Setup:** CPU only, with agent runs on the extractive demo engine.
 
 | Metric | Result |
 |---|---|
 | Retrieval recall@5, hybrid + heuristic rerank, bge-small embeddings | **1.000** (semantic only: 0.925) |
 | nDCG@5 / MRR, same config | 0.916 / 0.894 |
-| Citation validity: every citation resolves to a real chunk | **1.000** in all 135 agent runs |
-| Page accuracy of citations | 1.000 |
-| Answer-fact recall (bge / bge + cross-encoder) | 0.725 / 0.738 |
-| Answer-fact recall on **paraphrased** questions | 0.412, the weak spot of extractive mode |
-| Faithfulness (lexical support of cited claims) | 0.96 |
-| Abstention on unanswerable questions (bge / bge + cross-encoder) | 1.00 / 0.80 |
-| Search latency p50, hybrid + rerank, in-process | 52 ms |
+| Citation validity: every citation resolves to a real chunk, page and verbatim quote | **1.000** in all 135 development runs and all 96 held-out runs |
+| Abstention on unanswerable near-misses (held-out) | 0.50, up from 0.125–0.25 before the support check |
+| Answer-fact recall, strict, bge (a "no direct answer" reply scores 0) | 0.625 development, 0.667 held-out |
+| Answer-fact recall on **paraphrased** questions, strict | 0.118 development, 0.400 held-out: the weak spot of extractive mode |
+| Faithfulness (lexical support of cited claims) | 0.985 development, 1.000 held-out |
+| Search latency p50, hybrid + rerank, in-process | 54 ms |
 
-These are development-set numbers from a small, author-written corpus. They are useful for comparing
-configurations and catching regressions, not as benchmark claims. The
-[evaluation README](evaluation/README.md) has the method, every configuration, the failures it caught
-and its limitations. **No LLM-path numbers exist yet:** no API key was available when these runs
-were made.
+These come from a small, author-written corpus. They are useful for comparing configurations and
+catching regressions, not as benchmark claims. The demo engine's support check trades paraphrase
+answers for abstention, and the [evaluation README](evaluation/README.md) measures both sides,
+together with the method, every configuration, the failures it caught and its limitations.
+**No LLM-path numbers exist yet:** no API key was available when these runs were made.
 
 ## Architecture
 
@@ -110,7 +127,8 @@ python -m uvicorn app.main:create_app --factory --port 8000
 cd frontend && npm ci && npm run dev
 ```
 
-1. Open http://localhost:5173 and create an account.
+1. Open http://localhost:5173. Click **Try the live demo** for a ready-made workspace, or create an
+   account and continue below.
 2. Upload the sample documents from [`evaluation/dataset/documents/`](evaluation/dataset/documents/).
    To see the injection defence, also upload [`docs/samples/vendor_memo_q3.txt`](docs/samples/vendor_memo_q3.txt).
 3. Ask, for example: *"Do the Helios Ridge annual report and the independent audit agree on the
@@ -124,10 +142,36 @@ docker compose up -d --build
 # open http://localhost:8080
 ```
 
-> The compose stack and Dockerfiles have **not** been run by the author; no Docker engine was
-> available during development. Everything else was verified locally. See
-> [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for configuration, the production checklist and the full
-> verification status.
+> **The Compose stack and Dockerfiles have not been run by the author**: no Docker engine was
+> available. The services they start were run outside Docker, on Windows builds: PostgreSQL 16,
+> Qdrant 1.20, Redis 7.4, a Celery worker, and nginx with this repository's site config. The API ran in
+> production mode behind that nginx, and the smoke test passed. See
+> [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for configuration, the production checklist and exactly
+> what was verified.
+
+### Checking a deployment
+
+```bash
+python scripts/smoke_test.py --base-url http://localhost:8080 --demo
+```
+
+The smoke test registers two users, uploads and indexes a document, runs the agent, checks that
+every citation is real, and checks that the other user gets 404 on all of it. With `--demo` it also
+starts a demo workspace and checks the demo end to end.
+
+## Tests and CI
+
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs five jobs:
+
+- backend lint and tests (SQLite, embedded Qdrant, inline jobs);
+- frontend type-check, tests and build;
+- the backend suite against real PostgreSQL, Qdrant and Redis, then the smoke test against uvicorn and
+  a Celery worker;
+- a Docker Compose build, start and smoke test through nginx;
+- rendering every Mermaid diagram.
+
+The workflow itself has not run yet; it runs once the repository is pushed to GitHub. Its checks were
+run locally on Windows, against native builds of the services, except the Docker job. See [CONTRIBUTING.md](CONTRIBUTING.md) for running each step yourself.
 
 ## Security
 
@@ -154,11 +198,13 @@ docker compose up -d --build
 
 | | |
 |---|---|
-| ![Landing](docs/screenshots/01-landing.png) Landing | ![Dashboard](docs/screenshots/02-dashboard.png) Dashboard |
-| ![Library](docs/screenshots/03-library.png) Library | ![Upload](docs/screenshots/04-upload.png) Upload with live indexing |
-| ![Flagged passage](docs/screenshots/05-document-flagged.png) Prompt-injection passage flagged | ![Workspace](docs/screenshots/06-workspace-compare.png) Research workspace: comparison |
-| ![Agent run](docs/screenshots/07-agent-run.png) Agent execution timeline | ![Report](docs/screenshots/08-report.png) Report with Markdown/PDF export |
-| ![History](docs/screenshots/09-history.png) History | ![Settings](docs/screenshots/10-settings.png) Settings |
+| ![Landing](docs/screenshots/01-landing.webp) Landing | ![Dashboard](docs/screenshots/02-dashboard.webp) Dashboard |
+| ![Library](docs/screenshots/03-library.webp) Library | ![Upload](docs/screenshots/04-upload.webp) Upload with live indexing |
+| ![Flagged passage](docs/screenshots/05-document-flagged.webp) Prompt-injection passage flagged | ![Workspace](docs/screenshots/06-workspace-compare.webp) Research workspace: comparison |
+| ![Agent run](docs/screenshots/07-agent-run.webp) Agent execution timeline | ![Report](docs/screenshots/08-report.webp) Report with Markdown/PDF export |
+| ![History](docs/screenshots/09-history.webp) History | ![Settings](docs/screenshots/10-settings.webp) Settings |
+| ![Demo workspace](docs/screenshots/11-demo-workspace.webp) Demo workspace: sample questions while the documents index | ![Demo answer](docs/screenshots/12-demo-answer.webp) Demo: the report and the audit disagree |
+| ![Not found](docs/screenshots/13-demo-not-found.webp) Demo: a question the documents do not answer | |
 
 ## Repository layout
 
@@ -185,8 +231,14 @@ docs/           Architecture, API, deployment, interview guide, screenshots, sam
 
 - **LLM path:** the Anthropic and OpenAI paths are covered by mocked-client tests only. They have not
   been run against the live APIs.
+- **Docker:** the Compose stack and Dockerfiles have not been built or run.
 - **Demo mode** quotes sentences and does not paraphrase, so it struggles when a question's wording
-  differs from the document's.
+  differs from the document's. Its support check is precision-first:
+  - it often answers "no direct answer" to a paraphrased question it could have answered;
+  - it still answers some near-miss questions the documents do not answer, such as "Who is the chief
+    executive of Helios Ridge?", by quoting a sentence that names the company.
+
+  The numbers are in [evaluation/README.md](evaluation/README.md).
 - **Contradictions:** contradiction detection compares figures heuristically.
 - **Accounts:** password change, account deletion and refresh tokens are not implemented. The UI says
   so.

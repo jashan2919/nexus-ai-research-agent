@@ -107,6 +107,9 @@ the API and read by the worker, and the embedding model is downloaded once.
   use your platform's secret store.
 - **LLM provider.** Set `LLM_PROVIDER` and its key. Users can then pick from `ANTHROPIC_MODELS` or
   `OPENAI_MODELS` in Settings. Without a key, the app stays in labelled demo mode.
+- **Public demo.** It is on by default (`DEMO_ENABLED=true`). Anyone who can reach the site can
+  start a temporary workspace, up to `DEMO_MAX_ACTIVE` at once. If you configure an LLM key, demo
+  questions spend it. Set `DEMO_ENABLED=false` for a private deployment. See [DEMO.md](DEMO.md).
 - **Backups.** Back up three volumes: `postgres-data` (users, documents, runs, reports),
   `qdrant-data` (vectors, which can be rebuilt by re-indexing) and `uploads` (the originals, which
   cannot be rebuilt).
@@ -134,14 +137,29 @@ the API and read by the worker, and the embedding model is downloaded once.
 
 ## 3. Verification status
 
-This is what was actually exercised during development:
+This is what was actually exercised before release, on one Windows 11 machine (Python 3.11, Node 22).
 
 | Area | Status |
 |---|---|
-| Backend unit and integration tests (134), on SQLite + embedded Qdrant + inline jobs | ✅ Pass. Includes Alembic migrations, which run at start-up in every test. |
-| Frontend type-check, unit tests (40) and production build | ✅ Pass |
+| Backend lint and tests, default mode (SQLite, embedded Qdrant, inline jobs) | ✅ 155 passed, 3 skipped. The skipped tests need a Redis server. Alembic migrations run at start-up in every test. |
+| Backend tests against real services: PostgreSQL 16.2, Qdrant server 1.20.3, Redis 7.4.9 | ✅ All 158 passed. Each test gets its own PostgreSQL database and Qdrant collections. |
+| Production-mode stack: the API (`APP_ENV=production`, migrated with `alembic upgrade head`) and a Celery worker on PostgreSQL, Qdrant and Redis, behind nginx 1.27.5 running this repository's `default.conf` and `security-headers.conf` | ✅ `scripts/smoke_test.py --demo --web --rate-limit` passed all 45 checks. The Celery worker log confirms it ran the ingestion and research jobs. |
+| Full UI flows in a browser through that nginx, including the public demo | ✅ Done; screenshots in `docs/screenshots/` |
+| Frontend type-check, unit tests (55) and production build | ✅ Pass |
 | Evaluation harness, end to end through the public API | ✅ Run; results in `evaluation/results/` |
-| Full UI flows in a browser, on the production build with the nginx CSP applied by a small local server (`infrastructure/nginx/security-headers.conf`) | ✅ Done; screenshots in `docs/screenshots/` |
+| GitHub Actions workflow | ⚠️ **Not run yet**: it runs when the repository is pushed. `actionlint` 1.7.12 reports no issues (run without shellcheck). Its checks were run locally as above, except the Docker job. |
 | Anthropic / OpenAI clients | ⚠️ Tested against mocked SDK clients only, never against the live APIs (no keys were available) |
-| PostgreSQL, Qdrant server, Redis, Celery | ⚠️ Not exercised. The code paths are shared with local mode, but these backends were not run. |
-| `docker compose`, both Dockerfiles, the nginx config | ⚠️ **Not built or run.** No Docker engine was available. Treat the first `docker compose up` as a test and check `docker compose logs`. |
+| `docker compose`, both Dockerfiles | ⚠️ **Not built or run.** No Docker engine was available. Treat the first `docker compose up` as a test and check `docker compose logs`. |
+
+How the local services differed from the Compose stack:
+
+- **Windows builds.** The services were Windows builds, not the Linux images Compose uses:
+  PostgreSQL 16.2 from the `pgserver` package (Compose uses `postgres:17-alpine`), Qdrant 1.20.3,
+  Redis 7.4.9 (an MSYS2 build) and nginx 1.27.5. Qdrant ran with its default telemetry setting.
+- **Celery.** The worker used the `threads` pool, because Celery's default `prefork` pool does not run
+  on Windows. Compose uses `prefork` on Linux.
+- **nginx.** Three settings in the site config were adapted to run outside Docker: the upstream
+  (`api:8000` became `127.0.0.1:8000`), the static `root`, and the path of the security-headers
+  include. The rest of the configuration was used unchanged.
+- **Qdrant storage.** Its storage directory was given a short path. With the default, deep path,
+  Qdrant hit the Windows path-length limit (MAX_PATH).

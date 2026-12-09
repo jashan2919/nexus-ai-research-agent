@@ -1,0 +1,54 @@
+# Changelog
+
+All notable changes to this project are recorded here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/).
+
+## [Unreleased] — first public release
+
+### Core
+
+- **Ingestion:** PDF, DOCX and TXT, with page-accurate, section-aware chunking.
+- **Retrieval:** hybrid search (vectors plus BM25, Reciprocal Rank Fusion, reranking, compression)
+  in Qdrant.
+- **Agent:** a bounded research agent with seven typed tools and a live execution trace over
+  Server-Sent Events.
+- **Answers:** citation verification and reports exported to Markdown and PDF.
+- **Isolation:** per-user, enforced in SQL and in every vector search.
+- **Interface:** the React research workspace.
+- **Evaluation:** a reproducible harness for retrieval and agent quality.
+- **Deployment:** Docker Compose with nginx, PostgreSQL, Qdrant, Redis and Celery.
+
+### Production readiness
+
+- **Public demo.** "Try the live demo" opens a temporary, isolated workspace seeded with nine sample
+  documents. It needs no sign-up and no API key, and it has seven suggested questions, each checked
+  by an integration test. Settings: `DEMO_ENABLED`, `DEMO_TTL_MINUTES`, `DEMO_MAX_ACTIVE`,
+  `RATE_LIMIT_DEMO_PER_MINUTE`. See [docs/DEMO.md](docs/DEMO.md). Migration `0002` adds
+  `users.is_demo` and `users.demo_expires_at`.
+- **Unsupported answers.** The extractive engine now answers only when a passage covers the
+  question's distinctive terms. It also checks that a year in the question appears in the quoted
+  passage, and that "how many" and "when" questions get a figure or a date. Otherwise it says
+  **No direct answer in the documents** and shows the closest passages as labelled context. The
+  trade-off is measured in [evaluation/README.md](evaluation/README.md).
+- **Focused summaries.** A summary request about one subject ("Summarize the NTX-401 Phase II trial")
+  summarises the documents that subject points to, not the whole library. Sentences repeated across
+  documents, such as disclaimers, are left out of summaries.
+- **No repeated searches.** Follow-up retrieval no longer repeats a search the agent has already run.
+- **Held-out evaluation set** (`evaluation/dataset/qa_holdout.jsonl`: 32 questions, 8 of them
+  unanswerable near-misses) and `run_eval.py --questions`. Reports also show a strict answer-fact
+  recall, which gives a "no direct answer" reply no credit even when its related passages contain
+  the fact.
+- **GitHub Actions CI:**
+  - lint and tests for the backend and frontend;
+  - the suite against PostgreSQL, a Qdrant server and Redis;
+  - an end-to-end smoke test against uvicorn plus Celery;
+  - a Docker Compose build and smoke test;
+  - diagram rendering.
+- **Smoke test.** `scripts/smoke_test.py` checks any running deployment.
+- **Tests against real services.** `NEXUS_TEST_DATABASE_URL`, `NEXUS_TEST_QDRANT_URL` and
+  `NEXUS_TEST_REDIS_URL` run the test suite against them. Tests no longer read the developer's
+  environment variables or `.env` files.
+- **Backend image** runs as a numeric non-root UID (10001), with an exec-form health check.
+- **Repository files:** `SECURITY.md`, `CODE_OF_CONDUCT.md`, issue and pull-request templates, and
+  Dependabot configuration.

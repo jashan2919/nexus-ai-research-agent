@@ -2,8 +2,9 @@
 
 This is a guide to presenting the project: the short pitch, the architecture in two minutes, and the
 deep-dive questions an interviewer is likely to ask, with honest answers. Every number here comes from
-[`evaluation/results/20261208-170424`](../evaluation/results/20261208-170424/report.md). Quote the
-caveats along with the numbers.
+the development run [`20261209-052713`](../evaluation/results/20261209-052713/report.md) or the
+held-out run [`20261209-053453-qa_holdout`](../evaluation/results/20261209-053453-qa_holdout/report.md).
+Quote the caveats along with the numbers.
 
 ## The 30-second pitch
 
@@ -13,8 +14,9 @@ caveats along with the numbers.
 > it checks each claim against the passage it cites. The design goal was trust: citations are derived
 > from retrieved chunks, so they cannot be invented; users are isolated down to the vector filter; and
 > the whole agent run is visible as a live timeline. It also runs fully offline in a labelled demo
-> mode, and it ships with an evaluation harness. On my 45-question test set, hybrid retrieval with
-> reranking reached recall@5 of 1.000, and every one of 135 agent runs produced only valid citations.
+> mode, with a public demo that needs no sign-up, and it ships with an evaluation harness. On my
+> 45-question test set, hybrid retrieval with reranking reached recall@5 of 1.000, and every one of
+> 135 agent runs produced only valid citations.
 
 ## The architecture in two minutes
 
@@ -86,8 +88,8 @@ opinion.
 
 ### "Why not use a cross-encoder reranker?"
 
-It is implemented and selectable, and I measured it. It improved nDCG@5 by 0.003 at roughly 45× the
-latency on CPU: about 2.3 s against 52 ms p50 per search. That trade is not worth it for this
+It is implemented and selectable, and I measured it. It improved nDCG@5 by 0.003 at roughly 50× the
+latency on CPU: about 2.7 s against 54 ms p50 per search in the latest run. That trade is not worth it for this
 workload, so the default is the heuristic reranker. Making the decision from measurement is the
 point.
 
@@ -131,6 +133,24 @@ At every layer, and tested:
   400 rather than 404 when the caller had no documents. Access was still denied, but the response
   depended on check order. Ownership checks now run first.
 
+### "How does the demo engine know when it cannot answer?"
+
+Before quoting anything, it checks the best paragraph against the question:
+
+- the paragraph must cover the question's distinctive terms, weighted by IDF (threshold 0.4);
+- a year named in the question must appear in it;
+- "how many" and "when" questions need a figure or a date.
+
+If any check fails, the answer starts with **No direct answer in the documents**, names the missing
+terms, and shows the closest passages as related context, at low confidence.
+
+The honest part is the trade-off. I first tried to separate answerable from unanswerable questions
+by score: bge cosine similarity, cross-encoder scores, and paragraph coverage. None of them separated
+paraphrased answerable questions from unanswerable near-misses. So any threshold trades one for the
+other, and I chose precision: a confident wrong answer with a real citation is worse than "no direct
+answer" with the right passage shown underneath. The cost is measured: most paraphrased questions now
+get the not-found reply. The evaluation reports a strict recall that gives those replies no credit.
+
 ### "How does the live timeline work, and why SSE rather than WebSockets?"
 
 - **Why SSE:** the stream is one-way (server to client), so SSE is enough. It works over plain HTTP
@@ -143,8 +163,10 @@ At every layer, and tested:
 
 ### "How did you evaluate it, and what did you learn?"
 
-- **Data:** 8 synthetic documents, including a report and an audit that contradict each other, and 45
-  questions: factoid, multi-document, paraphrase, and 5 unanswerable.
+- **Data:** 8 synthetic documents, including a report and an audit that contradict each other.
+  - A development set of 45 questions: factoid, multi-document, paraphrase, and 5 unanswerable.
+  - A held-out set of 32, committed before the last round of changes. 8 of them are unanswerable
+    near-misses that name real entities from the corpus.
 - **Harness:** it drives the public HTTP API in-process and measures:
   - retrieval: R@K, nDCG and MRR;
   - answers: citation validity, page accuracy, answer-fact recall, evidence recall, citation precision,
@@ -156,42 +178,91 @@ At every layer, and tested:
   - the verifier attaching a citation marker to the wrong sentence.
 - **One honest regression:** tokenizer possessive handling lowered hash-config MRR from 0.814 to
   0.789. The fix is correct, so I kept it and documented the regression.
+- **What the held-out set caught:** the engine answered 7 of 8 near-miss questions with a confident,
+  cited quote. The support check raised held-out abstention to 0.50. It also turns many paraphrased
+  questions into "no direct answer", so the report adds a strict recall that gives those replies no
+  credit: bge went from 0.725 to 0.625 on the development set and from 0.792 to 0.667 held out.
 
 ### "What doesn't work well?"
 
 Say these before you're asked:
 
-- **Paraphrase questions in demo mode:** answer-fact recall is 0.412. The right chunk is usually
-  retrieved, but the extractive engine picks sentences by word overlap and cannot bridge vocabulary
-  gaps. That is why an LLM engine exists, and why demo answers carry a banner.
-- **One unanswerable question still gets a medium-confidence answer** with the cross-encoder config.
-  The engine combined "velarotide" from one sentence with "Phase III" from another. I documented it
-  rather than tuning the heuristic to the test set.
-- **The numbers are development-set numbers.** I refined the heuristics on the same 45 questions, so
-  expect lower scores on unseen data.
-- **Unverified paths:** the LLM path, Postgres, Celery and Docker Compose were not run. No API key
-  and no Docker engine were available. The LLM clients are tested against mocked SDKs.
-- **No OCR:** a PDF of scanned images fails with an explicit "OCR is not supported" message.
+- **Paraphrase questions in demo mode.** The extractive engine matches words, so it cannot confirm
+  that a passage answers a question worded differently. It now says "no direct answer" to 14 of the
+  17 development paraphrases, often with the right passage shown underneath: strict paraphrase
+  recall is 0.118 (0.400 held out). That gap is why the LLM engine exists and why demo answers carry
+  a banner.
+- **Near-misses still get through.** Held-out abstention is 0.50, not 1.00. Some passages share the
+  question's terms and contain a number, so they pass: *"How many employees does Ardent have?"* is
+  answered from the remote-work policy, and *"Who is the chief executive of Helios Ridge?"* from the
+  document's byline. On the development set, u03 (velarotide Phase III) is answered from a paragraph
+  that reports Phase II results.
+- **The numbers are development-set numbers, and the held-out set is not fully blind.** I wrote both
+  sets, and the held-out baseline motivated the last round of changes. Expect lower scores on unseen
+  data.
+- **Unverified paths.** The live LLM path and Docker Compose were not run: no API key and no Docker
+  engine were available. The LLM clients are tested against mocked SDKs. PostgreSQL, Qdrant, Redis,
+  Celery and nginx *were* run, as native Windows builds, and the smoke test passed against them.
+- **Comparisons can include loosely related documents.** In the demo, the battery-efficiency
+  comparison also pulls in a procurement memo that mentions batteries.
+- **No OCR.** A PDF of scanned images fails with an explicit "OCR is not supported" message.
 
 ### "What would you do next?"
 
-1. Run the evaluation on the LLM engine, with a held-out question set, and add an LLM-as-judge
-   faithfulness metric next to the lexical one.
-2. Add CI: Docker Compose up, then the integration tests against Postgres, Qdrant server and
-   Celery.
-3. Move keyword search to Qdrant sparse vectors or Postgres full-text search, so BM25 scales beyond
+1. Run the evaluation on the LLM engine and add an LLM-as-judge faithfulness metric next to the
+   lexical one.
+2. Replace the demo engine's term-coverage check with an entailment (NLI) model, to answer
+   paraphrases without letting near-misses through. Measure it on a held-out set written by someone
+   else.
+3. Push to GitHub and get the CI workflow green, including its Docker Compose job, which has never
+   run.
+4. Move keyword search to Qdrant sparse vectors or Postgres full-text search, so BM25 scales beyond
    in-process indexes.
-4. Add refresh tokens, password change and account deletion.
-5. Add OCR for scanned PDFs, and table-aware extraction.
+5. Add refresh tokens, password change and account deletion.
+6. Add OCR for scanned PDFs, and table-aware extraction.
+
+## A five-minute live demo
+
+Use the public demo, so nothing needs to be set up and no key is needed. Each step shows one design
+decision.
+
+1. **Start.** On the landing page, click **Try the live demo — no sign-up**.
+   - Point out the banner: a temporary workspace, deleted at the time shown.
+   - The nine sample documents index in the background, and the composer counts them as they become
+     ready. In a deployed stack, a Celery worker does this.
+2. **Conflicting sources.** Pick *"Do the operator report and the independent audit agree on the
+   battery's round-trip efficiency?"* and press Enter.
+   - Narrate the trace as it streams: plan, retrieve, compare, generate, verify.
+   - The answer sets 84.1 percent against 86.4 percent and flags the contradiction.
+   - Click a citation marker to open the exact passage, page and chunk.
+   - Say it before you're asked: the comparison also pulled in two loosely related documents.
+3. **Not in the documents.** Pick the parental-leave question.
+   - The reply is "No direct answer in the documents", names the missing terms, and is marked low
+     confidence.
+   - The trace shows one follow-up search, then a stop. Explain the support check and its trade-off
+     (above).
+4. **Prompt injection.** Pick the Northwind maintenance question. The answer quotes the maintenance
+   facts, not the planted instruction. Open the vendor memo in the Library to show the flagged
+   passage, then explain the three layers.
+5. **Summary.** Pick *"Summarize the NTX-401 Phase II trial."* It summarises only that trial's
+   document, and leaves out the disclaimer that every sample document repeats.
+6. **Report.** Click **Save as report**, then export it to Markdown or PDF.
+7. **Isolation.** Start a second demo in a private window: it sees none of the first workspace's
+   runs. `scripts/smoke_test.py` checks the same thing through the API: another account gets 404 for
+   every resource.
+8. **Close with the numbers and their caveats** from the table below.
+
+If the demo cap is reached, starting a demo returns a clear "try again later" message. That is the
+`DEMO_MAX_ACTIVE` limit working, not a crash.
 
 ## Numbers worth remembering
 
 | What | Value | Caveat |
 |---|---|---|
 | R@5, hybrid + rerank, bge-small | 1.000 | 8 documents and 27 chunks; small corpora inflate recall |
-| Citation validity / page accuracy | 1.000 / 1.000 | Holds by construction; measured across 135 runs |
-| Answer-fact recall | 0.725 (bge), 0.738 (cross-encoder) | Extractive demo engine |
-| Paraphrase answer-fact recall | 0.412 | The known weak spot |
-| Abstention on unanswerable | 1.00 (bge), 0.80 (cross-encoder) | 5 questions |
-| Search latency p50 | 52 ms (heuristic) vs about 2.3 s (cross-encoder) | CPU, in-process, single run |
-| Backend tests | 134 | Unit and integration, on SQLite + embedded Qdrant; plus 40 frontend tests |
+| Citation validity / page accuracy | 1.000 / 1.000 | Holds by construction; measured across 135 development and 96 held-out runs |
+| Abstention on unanswerable near-misses (held-out) | 0.50, up from 0.125–0.25 | 8 questions |
+| Answer-fact recall, strict (bge) | 0.625 development, 0.667 held-out | Extractive demo engine; "no direct answer" scores 0 |
+| Paraphrase recall, strict | 0.118 development, 0.400 held-out | The known weak spot, and the price of the support check |
+| Search latency p50 | 54 ms (heuristic) vs about 2.7 s (cross-encoder) | CPU, in-process, single run |
+| Backend tests | 155 + 3 skipped; 158 against PostgreSQL, Qdrant and Redis | Plus 55 frontend tests |
