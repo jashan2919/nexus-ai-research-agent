@@ -92,7 +92,10 @@ services:
   redis:
     image: redis:7.4-alpine
     restart: unless-stopped
-    command: ["redis-server", "--save", "", "--appendonly", "no"]   # queue + rate-limit counters only
+    # Append-only file on a volume, so queued jobs survive a Redis restart. No snapshots: the AOF is enough.
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec", "--save", ""]
+    volumes:
+      - redis-data:/data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -114,5 +117,6 @@ services:
 volumes:
   postgres-data:
   qdrant-data:
+  redis-data:
   uploads:
   models:

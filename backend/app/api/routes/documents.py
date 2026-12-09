@@ -54,7 +54,8 @@ def upload_document(
     prefs = db.get(UserSettings, user.id)
     document = doc_service.create_document(db, container, owner_id=user.id, stream=file.file, filename=filename,
                                            collection_id=collection_id, prefs=prefs)
-    doc_service.queue_ingestion(container, document.id)
+    if not doc_service.queue_ingestion(container, document.id):
+        db.refresh(document)  # marked failed: the job queue was unavailable
     return to_out(document, container)
 
 
@@ -124,7 +125,8 @@ def reindex_document(document_id: str, user: User = Depends(get_current_user), d
     doc.status = DocumentStatus.PENDING.value
     doc.error_message = None
     db.commit()
-    doc_service.queue_ingestion(container, doc.id)
+    if not doc_service.queue_ingestion(container, doc.id):
+        db.refresh(doc)  # marked failed: the job queue was unavailable
     return to_out(doc, container)
 
 

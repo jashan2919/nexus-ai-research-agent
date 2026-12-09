@@ -48,10 +48,11 @@ def create_document(db: Session, container: Container, *, owner_id: str, stream:
     return document
 
 
-def queue_ingestion(container: Container, document_id: str) -> None:
-    if container.dispatcher is None:
-        raise RuntimeError("No task dispatcher configured")
-    container.dispatcher.ingest_document(document_id)
+def queue_ingestion(container: Container, document_id: str) -> bool:
+    """Queue a pending document. Returns False, with the document marked failed, if that fails."""
+    from app.services.jobs import queue_document
+
+    return queue_document(container, document_id)
 
 
 def delete_document(db: Session, container: Container, document: Document) -> None:

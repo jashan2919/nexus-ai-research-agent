@@ -79,6 +79,12 @@ class Settings(BaseSettings):
     task_backend: TaskBackend = "inline"
     redis_url: str | None = None
     inline_workers: int = Field(default=4, ge=1, le=32)
+    # Celery mode only: a periodic sweep recovers jobs the broker lost or a dead worker abandoned
+    # (app/services/jobs.py). Waiting jobs are re-queued, abandoned ones are marked failed.
+    job_sweep_interval_seconds: int = Field(default=300, ge=10)
+    job_requeue_after_minutes: int = Field(default=30, ge=1)
+    job_stale_after_minutes: int = Field(default=60, ge=1)
+    job_give_up_after_hours: int = Field(default=24, ge=1)
 
     # --- LLM ---------------------------------------------------------------
     llm_provider: LLMProvider = "demo"

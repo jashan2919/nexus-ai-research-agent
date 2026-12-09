@@ -40,6 +40,7 @@ from app.models import (
 from app.rag.text import truncate
 from app.schemas.api import AgentStepOut, ResearchRequest, ResearchRunOut, ResearchRunSummary
 from app.services.container import Container
+from app.services.jobs import queue_run
 from app.services.preferences import get_prefs
 
 router = APIRouter(prefix="/research", tags=["research"])
@@ -104,8 +105,8 @@ def create_run(body: ResearchRequest, user: User = Depends(get_current_user), db
     db.add(Message(conversation_id=conversation.id, role="user", content=body.question, run_id=run.id))
     conversation.updated_at = run.created_at
     db.commit()
-    assert container.dispatcher is not None
-    container.dispatcher.run_research(run.id)
+    if not queue_run(container, run.id):
+        db.refresh(run)  # marked failed: the job queue was unavailable
     return run_out(db, run)
 
 

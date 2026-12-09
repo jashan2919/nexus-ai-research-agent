@@ -6,7 +6,7 @@ import logging
 import time
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.agents.events import EventRecorder, to_jsonable
 from app.agents.evidence import EvidencePool
@@ -67,12 +67,15 @@ def _execute(container: Container, run_id: str) -> str:
     settings = container.settings
     factory = session_factory()
     with factory() as db:
-        run = db.get(ResearchRun, run_id)
-        if run is None or run.status != RunStatus.QUEUED.value:
-            return run.status if run else "missing"
-        run.status = RunStatus.RUNNING.value
-        run.started_at = utcnow()
+        # Claim the run atomically: a duplicate delivery of the same job (broker redelivery, or a
+        # re-queue by the stale-job sweep) finds it no longer queued and does nothing.
+        claimed = db.execute(update(ResearchRun)
+                             .where(ResearchRun.id == run_id, ResearchRun.status == RunStatus.QUEUED.value)
+                             .values(status=RunStatus.RUNNING.value, started_at=utcnow())).rowcount
         db.commit()
+        run = db.get(ResearchRun, run_id)
+        if run is None or not claimed:
+            return run.status if run else "missing"
         owner_id, question, mode = run.owner_id, run.question, run.mode
         provider, model, options = run.provider, run.model, dict(run.options or {})
         documents = load_scope(db, owner_id, list(run.document_ids or []), run.collection_id)

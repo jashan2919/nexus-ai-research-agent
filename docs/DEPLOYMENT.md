@@ -93,7 +93,7 @@ What the stack does ([`docker-compose.yml`](../docker-compose.yml)):
 | `api` | `backend/Dockerfile` | Runs `alembic upgrade head`, then uvicorn with `--proxy-headers`, so rate limits see the real client IP. The health check calls `/api/v1/health`. |
 | `worker` | same image | Celery worker for the `ingestion` and `research` queues (`WORKER_CONCURRENCY`, default 2). Starts after `api` is healthy, so migrations have run. Its health check pings the worker with `celery inspect ping`. |
 | `postgres` | `postgres:17-alpine` | Relational data (`postgres-data` volume) |
-| `redis` | `redis:7.4-alpine` | Job broker and rate-limit counters. Persistence is disabled, so nothing in it is durable. |
+| `redis` | `redis:7.4-alpine` | Job broker and rate-limit counters. An append-only file on the `redis-data` volume keeps queued jobs across a Redis restart; up to about one second of writes can be lost in a crash. |
 | `qdrant` | `qdrant/qdrant:v1.20.3` | Vectors (`qdrant-data` volume) |
 
 The `uploads` and `models` volumes are shared by `api` and `worker`. Uploaded originals are written by

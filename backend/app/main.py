@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -22,6 +25,7 @@ from app.core.middleware import RequestContextMiddleware
 from app.database.session import init_db, session_scope
 from app.models import Document, DocumentStatus, ResearchRun, RunStatus
 from app.services.container import Container, build_container, set_container
+from app.services.jobs import queue_document, sweep_stale_jobs
 
 logger = logging.getLogger(__name__)
 
@@ -73,8 +77,17 @@ def recover_interrupted_work(container: Container) -> None:
     if result.rowcount:  # type: ignore[attr-defined]
         logger.info("recovered_interrupted_runs", extra={"count": result.rowcount})  # type: ignore[attr-defined]
     for doc_id in stale_docs:
-        assert container.dispatcher is not None
-        container.dispatcher.ingest_document(doc_id)
+        queue_document(container, doc_id)
+
+
+async def sweep_jobs_forever(container: Container) -> None:
+    """Celery mode: periodically recover jobs the broker lost or a dead worker abandoned."""
+    while True:
+        try:
+            await run_in_threadpool(sweep_stale_jobs, container)
+        except Exception:
+            logger.warning("job_sweep_failed", exc_info=True)
+        await asyncio.sleep(container.settings.job_sweep_interval_seconds)
 
 
 def _error(status: int, code: str, message: str, details: object = None,
@@ -130,8 +143,14 @@ def create_app(settings: Settings | None = None, container: Container | None = N
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         recover_interrupted_work(container)
         purge_expired_demos(container)
+        sweeper = (asyncio.create_task(sweep_jobs_forever(container))
+                   if settings.task_backend == "celery" else None)
         logger.info("startup_complete", extra={"env": settings.app_env, "llm_provider": settings.llm_provider})
         yield
+        if sweeper is not None:
+            sweeper.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await sweeper
         if container.dispatcher is not None:
             container.dispatcher.shutdown()
 

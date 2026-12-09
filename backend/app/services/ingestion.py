@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 import time
 
-from sqlalchemy import delete
+from sqlalchemy import delete, update
 
 from app.core.errors import DocumentProcessingError
 from app.database.base import new_id, utcnow
@@ -30,13 +30,19 @@ MAX_CHUNKS_PER_DOCUMENT = 20_000
 def process_document(container: Container, document_id: str) -> str:
     """Index one document. Returns the final status. Never raises for document-level errors."""
     with session_scope() as db:
+        # Claim the document atomically: a duplicate delivery of the same job (broker redelivery, or a
+        # re-queue by the stale-job sweep) finds it no longer pending and does nothing.
+        claimed = db.execute(update(Document)
+                             .where(Document.id == document_id, Document.status == DocumentStatus.PENDING.value)
+                             .values(status=DocumentStatus.PROCESSING.value, error_message=None,
+                                     processing_started_at=utcnow())).rowcount
         doc = db.get(Document, document_id)
         if doc is None:
             logger.warning("ingestion_document_missing", extra={"document_id": document_id})
             return "missing"
-        doc.status = DocumentStatus.PROCESSING.value
-        doc.error_message = None
-        doc.processing_started_at = utcnow()
+        if not claimed:
+            logger.info("ingestion_skipped", extra={"document_id": document_id, "status": doc.status})
+            return doc.status
         owner_id, file_type, storage_path = doc.owner_id, doc.file_type, doc.storage_path
         collection_id, chunk_size, chunk_overlap = doc.collection_id, doc.chunk_size, doc.chunk_overlap
 
