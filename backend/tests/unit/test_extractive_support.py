@@ -41,7 +41,7 @@ def test_a_question_the_documents_do_not_answer_gets_a_clear_not_found() -> None
     assert claims and all(refs for _, refs in claims)
     assert not any("No direct answer" in text for text, _ in claims)
     assert "“parental”" in answer.answer_markdown  # names what is missing, in the question's own words
-    assert "related context; they do not answer the question" in answer.answer_markdown
+    assert "related context; the demo engine could not confirm that they answer it" in answer.answer_markdown
     assert answer.confidence == "low"
     assert answer.key_points == []  # related passages are not findings
     assert any(lim.startswith("No direct answer found for") for lim in answer.limitations)

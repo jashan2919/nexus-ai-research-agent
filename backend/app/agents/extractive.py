@@ -566,11 +566,12 @@ class ExtractiveReasoningEngine:
             st, picked = sections[0]
             missing = unsupported(st)
             if missing is not None:
-                # Say plainly that the question is not answered, and label the closest passages as context.
+                # Say plainly that no passage answers the question, and label the closest passages as context.
                 # The notice is the system speaking, not a claim from the documents, so it is a call-out
                 # (block quote) like the demo banner; claim checks skip block quotes.
                 parts.append(f"> {NOT_FOUND_LEAD} {missing.note}" + (
-                    " The closest passages are quoted below as related context; they do not answer the question."
+                    " The closest passages are quoted below as related context; the demo engine could not confirm"
+                    " that they answer it."
                     if picked else ""))
                 if picked:
                     parts += [""] + [f"- {s} [{ref}]" for s, ref in picked]
