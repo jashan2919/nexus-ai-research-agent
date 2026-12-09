@@ -13,17 +13,24 @@ opinion from the model (LLM-as-judge) and its verdict is recorded with ``method=
 
 from __future__ import annotations
 
+import logging
 import re
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
 from app.agents.evidence import marker_refs
+from app.llm.base import LLMError
 from app.rag.embeddings import cosine
 from app.rag.text import content_terms, split_sentences
 from app.tools.base import Tool, ToolContext
 
+logger = logging.getLogger(__name__)
+
 SUPPORTED, PARTIAL = 0.55, 0.30
+# Support value a claim counts with in support_score once the model has judged it. The lexical and
+# semantic numbers stay on the claim for transparency; the score follows the verdict that is shown.
+_VERDICT_SUPPORT = {"supported": 1.0, "partially_supported": (SUPPORTED + PARTIAL) / 2, "unsupported": 0.0}
 _MARKER_STRIP = re.compile(r"\[\d{1,3}(?:\s*[,;]\s*\d{1,3})*\]")
 _LEADING_MARKERS = re.compile(r"^\s*(?:\[\d{1,3}(?:\s*[,;]\s*\d{1,3})*\]\s*)+")
 _SKIP_LINE = re.compile(r"^\s*(>|#{1,6}\s|\*\*[^*]+\*\*\s*[—-]|\|)")
@@ -54,6 +61,10 @@ class VerificationOutput(BaseModel):
     unsupported: int
     uncited: int
     invalid_refs: list[int]
+    # Whether the model reviewed doubtful claims: not_requested, not_needed (none were doubtful),
+    # applied, or failed (the verdicts shown are the lexical-semantic ones).
+    llm_review: Literal["not_requested", "not_needed", "applied", "failed"] = "not_requested"
+    llm_reviewed: int = 0
 
 
 def extract_claims(markdown: str) -> list[tuple[str, list[int]]]:
@@ -138,31 +149,44 @@ class SourceVerificationTool(Tool[VerificationInput, VerificationOutput]):
                                      semantic_support=round(best[1], 3), support=round(best[2], 3),
                                      verdict=verdict, method="lexical-semantic"))
 
+        llm_review: Literal["not_requested", "not_needed", "applied", "failed"] = "not_requested"
+        reviewed = 0
         if args.use_llm and ctx.engine.is_llm:
             doubtful = [c for c in checks if c.verdict in ("partially_supported", "unsupported")][:12]
+            llm_review = "not_needed"
             if doubtful:
-                verdicts = ctx.engine.verify([(c.claim, [by_ref[r] for r in c.refs]) for c in doubtful]) or []
-                for v in verdicts:
-                    if 0 <= v.claim_index < len(doubtful):
-                        target = doubtful[v.claim_index]
-                        target.verdict = v.verdict
-                        target.method = "llm"
-                        target.explanation = v.explanation[:500]
+                try:
+                    verdicts = ctx.engine.verify([(c.claim, [by_ref[r] for r in c.refs]) for c in doubtful])
+                except LLMError as exc:
+                    # Fail closed: keep the lexical-semantic verdicts and report that the review is missing,
+                    # so the agent states it and lowers confidence instead of losing verification entirely.
+                    logger.warning("llm_verification_failed", extra={"error_type": type(exc).__name__})
+                    verdicts, llm_review = None, "failed"
+                if verdicts is not None:
+                    llm_review = "applied"
+                    for v in verdicts:
+                        if 0 <= v.claim_index < len(doubtful):
+                            target = doubtful[v.claim_index]
+                            target.verdict = v.verdict
+                            target.method = "llm"
+                            target.explanation = v.explanation[:500]
+                            reviewed += 1
 
         cited = [c for c in checks if c.verdict != "uncited"]
-        score = round(sum(c.support for c in cited) / len(cited), 3) if cited else None
+        score = round(sum(_VERDICT_SUPPORT[c.verdict] if c.method == "llm" else c.support for c in cited)
+                      / len(cited), 3) if cited else None
         return VerificationOutput(
             claims=checks, support_score=score,
             supported=sum(c.verdict == "supported" for c in checks),
             partially_supported=sum(c.verdict == "partially_supported" for c in checks),
             unsupported=sum(c.verdict == "unsupported" for c in checks),
             uncited=sum(c.verdict == "uncited" for c in checks),
-            invalid_refs=sorted(invalid),
+            invalid_refs=sorted(invalid), llm_review=llm_review, llm_reviewed=reviewed,
         )
 
     def summarize(self, output: VerificationOutput) -> dict[str, Any]:
         return {"support_score": output.support_score, "supported": output.supported,
                 "partially_supported": output.partially_supported, "unsupported": output.unsupported,
-                "uncited": output.uncited, "invalid_refs": output.invalid_refs,
+                "uncited": output.uncited, "invalid_refs": output.invalid_refs, "llm_review": output.llm_review,
                 "flagged_claims": [{"claim": c.claim[:200], "verdict": c.verdict, "support": c.support}
                                    for c in output.claims if c.verdict != "supported"][:6]}

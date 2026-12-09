@@ -153,6 +153,7 @@ class ResearchAgent:
         self.executor = executor
         self.recorder = recorder
         self.config = config
+        self._verification_failed = False
 
     def _check_cancelled(self) -> None:
         if self.recorder.is_cancelled():
@@ -279,6 +280,7 @@ class ResearchAgent:
                                                                  "use_llm": cfg.verify_with_llm}, ctx,
                                         title="Verifying claims against cited sources")
             verification = ver.output if ver.success else None
+            self._verification_failed = not ver.success
 
         # 8. Report (research mode) -------------------------------------------------
         report: ReportDraft | None = None
@@ -418,6 +420,15 @@ class ResearchAgent:
             if (support_score is not None and support_score < 0.4) or \
                     (judged and verification.unsupported / judged > 1 / 3):
                 confidence = _DOWNGRADE[confidence]
+            if verification.llm_review == "failed":
+                limitations.append("The model review of doubtful claims failed, so their verdicts come from the "
+                                   "lexical and semantic check only.")
+                confidence = _DOWNGRADE[confidence]
+        elif self._verification_failed:
+            # Fail closed: an answer whose citations could not be checked is never presented as confident.
+            limitations.append("The claims could not be checked against their sources because verification "
+                               "failed. Read the cited passages before relying on this answer.")
+            confidence = "low"
         if cit.invalid_refs:
             limitations.append(f"Removed {count_noun(len(cit.invalid_refs), 'citation')} that did not match "
                                f"retrieved evidence.")

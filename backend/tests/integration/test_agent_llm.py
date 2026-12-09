@@ -225,3 +225,41 @@ def test_llm_verification_overrides_verdicts(client, user, container, docs, monk
     claims = run["result"]["verification"]["claims"]
     assert claims and claims[0]["method"] == "llm" and claims[0]["verdict"] == "unsupported"
     assert run["confidence"] == "low"
+
+
+def test_llm_verification_failure_fails_closed(client, user, container, docs, monkeypatch):  # type: ignore[no-untyped-def]
+    """If the judge model errors, the lexical-semantic verdicts are kept, the gap is stated and
+    confidence drops. Verification must never silently disappear."""
+    container.settings.agent_verify_with_llm = True
+
+    def weak_answer(_: str) -> SynthesizedAnswer:
+        return SynthesizedAnswer(answer_markdown="Penguins migrate to Helios headquarters every winter [1].",
+                                 key_points=[], confidence="high", limitations=[], follow_up_questions=[])
+
+    def judge_down(_: str) -> VerificationBatch:
+        raise LLMTransientError("overloaded")
+
+    _install(monkeypatch, ScriptedLLM(_handlers({SynthesizedAnswer: weak_answer, VerificationBatch: judge_down})))
+    run = _start(client, user, container, question="How much storage did Helios Grid deploy?")
+    assert run["status"] == "completed", run["error_message"]
+    verification = run["result"]["verification"]
+    assert verification["llm_review"] == "failed"
+    assert verification["claims"][0]["method"] == "lexical-semantic"
+    assert verification["claims"][0]["verdict"] in ("unsupported", "partially_supported")
+    assert any("model review of doubtful claims failed" in lim for lim in run["result"]["limitations"])
+    assert run["confidence"] != "high"
+
+
+def test_verification_crash_lowers_confidence(client, user, container, docs, monkeypatch):  # type: ignore[no-untyped-def]
+    from app.tools.source_verification import SourceVerificationTool
+
+    def crash(self, args, ctx):  # type: ignore[no-untyped-def]
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(SourceVerificationTool, "run", crash)
+    _install(monkeypatch, ScriptedLLM(_handlers()))
+    run = _start(client, user, container, question="How much storage did Helios Grid deploy in 2025?")
+    assert run["status"] == "completed", run["error_message"]
+    assert run["result"]["verification"] is None
+    assert any("could not be checked against their sources" in lim for lim in run["result"]["limitations"])
+    assert run["confidence"] == "low"
