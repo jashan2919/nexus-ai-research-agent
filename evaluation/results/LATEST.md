@@ -1,10 +1,10 @@
 # NEXUS AI — Evaluation Results
 
-Generated 2026-12-08T17:04:24+00:00 by `evaluation/run_eval.py`. All numbers below were computed by the harness from the per-query files in this run's directory; nothing was entered by hand.
+Generated 2026-12-09T05:27:13+00:00 by `evaluation/run_eval.py`. All numbers below were computed by the harness from the per-query files in this run's directory; nothing was entered by hand.
 
 ## Setup
 
-- **Dataset:** 8 synthetic documents (18 pages, 2,823 words), 45 questions (18 factoid, 17 paraphrase, 5 multi_doc, 5 unanswerable); fingerprint `8114f57cc6628f5c`.
+- **Dataset:** 8 synthetic documents (18 pages, 2,823 words), 45 questions from `qa.jsonl` (18 factoid, 17 paraphrase, 5 multi_doc, 5 unanswerable); fingerprint `8114f57cc6628f5c`.
 - **Environment:** Python 3.11.9 on Windows-10, 8 logical CPUs; qdrant-client 1.20.0, fastembed 0.9.1.
 - **LLM provider for agent runs:** `demo` (extractive demo engine: no LLM calls, so token usage is zero by construction).
 - Search latency is measured client-side around the in-process HTTP call (TestClient, no network), so it includes auth, validation and serialisation but not network transfer.
@@ -22,22 +22,22 @@ Generated 2026-12-08T17:04:24+00:00 by `evaluation/run_eval.py`. All numbers bel
 
 | Config | Variant | P@5 (ceiling) | R@5 | Hit@5 | nDCG@5 | MRR | Latency p50 / p95 (ms) |
 |---|---|---|---|---|---|---|---|
-| `hash` | keyword | 0.210 (0.23) | 0.925 | 0.925 | 0.800 | 0.770 | 21 / 43 |
-| `hash` | semantic | 0.195 (0.23) | 0.850 | 0.850 | 0.748 | 0.737 | 26 / 43 |
-| `hash` | hybrid | 0.210 (0.23) | 0.925 | 0.925 | 0.821 | 0.801 | 30 / 37 |
-| `hash` | hybrid+rerank | 0.210 (0.23) | 0.925 | 0.925 | 0.817 | 0.789 | 41 / 58 |
-| `bge` | keyword | 0.210 (0.23) | 0.925 | 0.925 | 0.800 | 0.770 | 20 / 25 |
-| `bge` | semantic | 0.205 (0.23) | 0.925 | 0.950 | 0.801 | 0.791 | 45 / 51 |
-| `bge` | hybrid | 0.215 (0.23) | 0.963 | 0.975 | 0.862 | 0.847 | 44 / 49 |
-| `bge` | hybrid+rerank | 0.225 (0.23) | 1.000 | 1.000 | 0.916 | 0.894 | 52 / 60 |
-| `bge-ce` | keyword | 0.210 (0.23) | 0.925 | 0.925 | 0.800 | 0.770 | 22 / 24 |
-| `bge-ce` | semantic | 0.205 (0.23) | 0.925 | 0.950 | 0.801 | 0.791 | 46 / 54 |
-| `bge-ce` | hybrid | 0.215 (0.23) | 0.963 | 0.975 | 0.862 | 0.847 | 50 / 60 |
-| `bge-ce` | hybrid+rerank | 0.225 (0.23) | 1.000 | 1.000 | 0.919 | 0.897 | 2323 / 2484 |
-| `bge-c150` | keyword | 0.205 (0.23) | 0.875 | 0.875 | 0.778 | 0.754 | 24 / 28 |
-| `bge-c150` | semantic | 0.210 (0.23) | 0.950 | 0.975 | 0.779 | 0.742 | 51 / 71 |
-| `bge-c150` | hybrid | 0.205 (0.23) | 0.912 | 0.925 | 0.808 | 0.799 | 51 / 72 |
-| `bge-c150` | hybrid+rerank | 0.220 (0.23) | 0.950 | 0.950 | 0.860 | 0.847 | 60 / 73 |
+| `hash` | keyword | 0.210 (0.23) | 0.925 | 0.925 | 0.800 | 0.770 | 15 / 27 |
+| `hash` | semantic | 0.195 (0.23) | 0.850 | 0.850 | 0.748 | 0.737 | 17 / 33 |
+| `hash` | hybrid | 0.210 (0.23) | 0.925 | 0.925 | 0.821 | 0.801 | 20 / 29 |
+| `hash` | hybrid+rerank | 0.210 (0.23) | 0.925 | 0.925 | 0.817 | 0.789 | 29 / 52 |
+| `bge` | keyword | 0.210 (0.23) | 0.925 | 0.925 | 0.800 | 0.770 | 33 / 77 |
+| `bge` | semantic | 0.205 (0.23) | 0.925 | 0.950 | 0.801 | 0.791 | 46 / 129 |
+| `bge` | hybrid | 0.215 (0.23) | 0.963 | 0.975 | 0.862 | 0.847 | 42 / 72 |
+| `bge` | hybrid+rerank | 0.225 (0.23) | 1.000 | 1.000 | 0.916 | 0.894 | 54 / 103 |
+| `bge-ce` | keyword | 0.210 (0.23) | 0.925 | 0.925 | 0.800 | 0.770 | 15 / 32 |
+| `bge-ce` | semantic | 0.205 (0.23) | 0.925 | 0.950 | 0.801 | 0.791 | 30 / 42 |
+| `bge-ce` | hybrid | 0.215 (0.23) | 0.963 | 0.975 | 0.862 | 0.847 | 30 / 42 |
+| `bge-ce` | hybrid+rerank | 0.225 (0.23) | 1.000 | 1.000 | 0.919 | 0.897 | 2668 / 3550 |
+| `bge-c150` | keyword | 0.205 (0.23) | 0.875 | 0.875 | 0.778 | 0.754 | 22 / 24 |
+| `bge-c150` | semantic | 0.210 (0.23) | 0.950 | 0.975 | 0.779 | 0.742 | 45 / 53 |
+| `bge-c150` | hybrid | 0.205 (0.23) | 0.912 | 0.925 | 0.808 | 0.799 | 47 / 53 |
+| `bge-c150` | hybrid+rerank | 0.220 (0.23) | 0.950 | 0.950 | 0.860 | 0.847 | 51 / 57 |
 
 P@5 is bounded by the ceiling in brackets: most questions have only one or two chunks in the whole index that contain gold evidence, so even a perfect ranking cannot fill the top 5 with relevant chunks. Recall, Hit, nDCG and MRR are the more informative columns here.
 
@@ -88,27 +88,32 @@ P@5 is bounded by the ceiling in brackets: most questions have only one or two c
 | Metric | `hash` | `bge` | `bge-ce` |
 |---|---|---|---|
 | Runs completed | 45/45 | 45/45 | 45/45 |
-| Answer-fact recall | 0.725 | 0.725 | 0.738 |
+| Answer-fact recall | 0.775 | 0.800 | 0.688 |
+| Answer-fact recall, strict (a "no direct answer" reply scores 0) | 0.625 | 0.625 | 0.588 |
+| Answerable questions answered "no direct answer" | 14/40 | 14/40 | 14/40 |
 | Citation validity (real chunk, page, verbatim quote) | 1.000 | 1.000 | 1.000 |
-| Citation precision (cited chunk contains gold evidence) | 0.493 | 0.527 | 0.587 |
-| Evidence recall (gold evidence cited) | 0.787 | 0.850 | 0.825 |
+| Citation precision (cited chunk contains gold evidence) | 0.607 | 0.625 | 0.625 |
+| Evidence recall (gold evidence cited) | 0.812 | 0.887 | 0.775 |
 | Page accuracy of gold-bearing citations | 1.000 | 1.000 | 1.000 |
-| Faithfulness (lexically supported claims) | 0.964 | 0.964 | 0.963 |
-| Uncited claims / claims | 2/55 | 2/55 | 2/54 |
-| System verifier support score (mean) | 0.793 | 0.882 | 0.880 |
-| Abstention on unanswerable (low confidence or no citations) | 1.000 | 1.000 | 0.800 |
-| Low-confidence rate on answerable | 0.325 | 0.375 | 0.325 |
-| Run latency p50 / p95 (ms) | 161 / 327 | 1177 / 2273 | 3614 / 6937 |
+| Faithfulness (lexically supported claims) | 0.985 | 0.985 | 0.985 |
+| Uncited claims / claims | 1/67 | 1/67 | 1/66 |
+| System verifier support score (mean) | 0.791 | 0.879 | 0.877 |
+| Abstention on unanswerable (low confidence or no citations) | 0.800 | 0.800 | 0.800 |
+| Low-confidence rate on answerable | 0.350 | 0.350 | 0.350 |
+| Run latency p50 / p95 (ms) | 108 / 188 | 1103 / 2970 | 3886 / 7868 |
 | LLM calls per run (mean) | 0.0 | 0.0 | 0.0 |
 | Input / output tokens per run (mean) | 0 / 0 | 0 / 0 | 0 / 0 |
-| Tool calls per run (mean) | 2.7 | 2.7 | 2.8 |
+| Tool calls per run (mean) | 2.4 | 2.4 | 2.5 |
 
 ### Agent answer-fact recall by question type
 
 | Config | factoid | paraphrase | multi_doc |
 |---|---|---|---|
-| `hash` | 0.944 | 0.412 | 1.000 |
-| `bge` | 0.944 | 0.412 | 1.000 |
-| `bge-ce` | 1.000 | 0.412 | 0.900 |
+| `hash` | 1.000 | 0.471 | 1.000 |
+| `hash` (strict) | 1.000 | 0.118 | 1.000 |
+| `bge` | 1.000 | 0.529 | 1.000 |
+| `bge` (strict) | 1.000 | 0.118 | 1.000 |
+| `bge-ce` | 0.944 | 0.353 | 0.900 |
+| `bge-ce` (strict) | 0.944 | 0.118 | 0.900 |
 
 See `evaluation/README.md` for metric definitions and known limitations.

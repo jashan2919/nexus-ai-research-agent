@@ -8,14 +8,18 @@ in this repository was made up.** Every figure in the results tables is copied f
 report and can be recomputed from that run's JSONL files. A few figures in "What the evaluation
 caught" come from intermediate development runs whose reports were not kept; they are marked as such.
 
-- Latest report: [`results/LATEST.md`](results/LATEST.md) (run `20261208-170424`).
-- Earlier runs, kept for comparison: the baseline [`20261208-140958-baseline`](results/20261208-140958-baseline/report.md),
-  [`20261208-142802`](results/20261208-142802/report.md) after the first round of fixes, and
-  [`20261208-162238`](results/20261208-162238/report.md) after the second.
-  - `162238` and `170424` have **identical quality metrics**. The re-run came after the last changes
-    to report rendering and to the confidence rule (fix 13).
-  - Their per-query files differ only in latency and in eight factoid answers whose confidence moved
-    from high to medium. No reported metric distinguishes high from medium.
+- Latest reports:
+  - development set: [`results/LATEST.md`](results/LATEST.md) (run `20261209-052713`);
+  - held-out set: [`results/LATEST-qa_holdout.md`](results/LATEST-qa_holdout.md) (run `20261209-053453-qa_holdout`).
+- Earlier runs, kept for comparison:
+  - the baseline [`20261208-140958-baseline`](results/20261208-140958-baseline/report.md);
+  - [`20261208-142802`](results/20261208-142802/report.md) after the first round of fixes;
+  - [`20261208-162238`](results/20261208-162238/report.md) after the second;
+  - [`20261208-170424`](results/20261208-170424/report.md), the last run before round 3. Its quality
+    metrics are identical to `162238`'s; only latency and the confidence of eight factoid answers
+    (high to medium, fix 13) differ.
+  - [`20261208-184653-qa_holdout`](results/20261208-184653-qa_holdout/report.md), the held-out
+    baseline, run before round 3.
 
 ## Running it
 
@@ -24,6 +28,7 @@ caught" come from intermediate development runs whose reports were not kept; the
 backend/.venv/Scripts/python evaluation/run_eval.py                     # Windows: all configs (a few minutes on CPU)
 backend/.venv/bin/python     evaluation/run_eval.py                     # Linux / macOS
 ... run_eval.py --configs hash --skip-agent                               # fastest: no model downloads
+... run_eval.py --questions qa_holdout.jsonl                              # the held-out set
 ... run_eval.py --configs bge --llm-provider anthropic                    # real LLM; needs ANTHROPIC_API_KEY
 backend/.venv/Scripts/python -m pytest evaluation/tests -o addopts=""     # metric unit tests
 ```
@@ -60,6 +65,13 @@ for this evaluation:
 | `multi_doc` | 5 | Evidence must come from two documents (e.g. operator vs auditor figures) |
 | `unanswerable` | 5 | The corpus does not contain the answer (e.g. *"What were the Phase III results?"*); the agent should not answer confidently |
 
+[`dataset/qa_holdout.jsonl`](dataset/qa_holdout.jsonl) holds 32 more questions over the same
+documents: 10 factoid, 10 paraphrase, 4 multi-document and 8 unanswerable. The unanswerable ones are
+**near-misses**: they name real entities from the corpus and ask for something it does not say (*"Who
+is the chief executive of Helios Ridge Energy Ltd.?"*). The set was committed before round 3 began
+(commit `903cf25`), and the engine was tuned only on `qa.jsonl`. See Limitations for how blind it
+really is.
+
 Each answerable question has **gold evidence**: verbatim quotes with their document and page. It also
 has **answer facts**: short strings, such as `"94,700 MWh"`, that a correct answer must contain. The
 harness validates the dataset before every run:
@@ -83,6 +95,7 @@ contiguous run.
 | nDCG@K | binary gains; the ideal DCG uses the number of relevant chunks that exist in the index |
 | MRR | 1 ÷ rank of the first relevant chunk |
 | Answer-fact recall | share of the answer facts present in the agent's answer, normalised for case, `%`/`percent` and thousands separators |
+| Answer-fact recall, strict | the same, but a "No direct answer in the documents" reply scores 0. The plain metric credits a fact that appears in such a reply's related passages; this one does not. |
 | Citation validity | the cited chunk exists, belongs to the cited document, has the cited page range, and the quoted text is **verbatim** in it (compressed quotes are checked segment by segment). This is the check that citations are not invented. |
 | Citation precision | cited chunks that contain gold evidence ÷ all citations |
 | Evidence recall | gold evidence items covered by at least one cited chunk |
@@ -107,20 +120,20 @@ when these results were produced. They therefore measure planning, retrieval, ci
 verification, but not LLM synthesis. To measure the LLM path, run with `--llm-provider anthropic` or
 `openai`.
 
-## Results (run `20261208-170424`, CPU only, Windows, Python 3.11)
+## Results (run `20261209-052713`, CPU only, Windows, Python 3.11)
 
 ### Retrieval, K = 5 (40 answerable questions)
 
 | Config | Variant | R@5 | nDCG@5 | MRR | p50 latency |
 |---|---|---|---|---|---|
-| `hash` | keyword (BM25) | 0.925 | 0.800 | 0.770 | 21 ms |
-| `hash` | semantic | 0.850 | 0.748 | 0.737 | 26 ms |
-| `hash` | hybrid + rerank | 0.925 | 0.817 | 0.789 | 41 ms |
-| `bge` | semantic | 0.925 | 0.801 | 0.791 | 45 ms |
-| `bge` | hybrid (RRF) | 0.963 | 0.862 | 0.847 | 44 ms |
-| `bge` | **hybrid + rerank** | **1.000** | 0.916 | 0.894 | 52 ms |
-| `bge-ce` | hybrid + cross-encoder | 1.000 | **0.919** | **0.897** | 2,323 ms |
-| `bge-c150` | hybrid + rerank | 0.950 | 0.860 | 0.847 | 60 ms |
+| `hash` | keyword (BM25) | 0.925 | 0.800 | 0.770 | 15 ms |
+| `hash` | semantic | 0.850 | 0.748 | 0.737 | 17 ms |
+| `hash` | hybrid + rerank | 0.925 | 0.817 | 0.789 | 29 ms |
+| `bge` | semantic | 0.925 | 0.801 | 0.791 | 46 ms |
+| `bge` | hybrid (RRF) | 0.963 | 0.862 | 0.847 | 42 ms |
+| `bge` | **hybrid + rerank** | **1.000** | 0.916 | 0.894 | 54 ms |
+| `bge-ce` | hybrid + cross-encoder | 1.000 | **0.919** | **0.897** | 2,668 ms |
+| `bge-c150` | hybrid + rerank | 0.950 | 0.860 | 0.847 | 51 ms |
 
 What the numbers show:
 
@@ -130,18 +143,17 @@ What the numbers show:
 - **Semantic embeddings matter for paraphrases.** On paraphrase questions, semantic-only R@5 is 0.706
   with hashing vectors and 1.000 with bge-small.
 - **The cross-encoder is not worth it here.** It adds +0.003 nDCG over the heuristic reranker at about
-  45× the latency on CPU. That is why `heuristic` is the default and `cross-encoder` is opt-in.
+  50× the latency on CPU. That is why `heuristic` is the default and `cross-encoder` is opt-in.
 - **Smaller chunks hurt on this corpus.** 150-token chunks lowered R@5 (0.950 vs 1.000) because
   answers that span sentences were split.
 
-Treat latency as indicative only, because it moves between runs of the same code:
+Retrieval quality has not changed since run `20261208-162238`; round 3 changed only the answer
+engine. Treat latency as indicative only, because it moves between runs of the same code:
 
-- Run `20261208-162238` measured the cross-encoder at a 2,898 ms p50. This run measured 2,323 ms, with
-  identical retrieval results.
-- Both runs are slower than `20261208-142802`: `bge` hybrid + rerank took 52 ms here against 28 ms
-  there.
-- Keyword-only search, whose code did not change, also slowed (13 → 21 ms). That points to machine
-  load rather than code: these runs shared the machine with a browser and a demo API server.
+- The cross-encoder's p50 was 2,898 ms in `162238`, 2,323 ms in `170424` and 2,668 ms here.
+- Keyword-only search, whose code has not changed, took 13 ms in `142802`, 21 ms in `170424` and
+  15 ms here. That points to machine load, not code: these runs shared the machine with a browser and
+  a local deployment of the app.
 
 ### End-to-end agent (45 questions, extractive demo engine)
 
@@ -150,16 +162,19 @@ Treat latency as indicative only, because it moves between runs of the same code
 | Runs completed | 45/45 | 45/45 | 45/45 |
 | Citation validity | **1.000** | **1.000** | **1.000** |
 | Page accuracy | 1.000 | 1.000 | 1.000 |
-| Answer-fact recall | 0.725 | 0.725 | 0.738 |
-| Evidence recall | 0.787 | 0.850 | 0.825 |
-| Citation precision | 0.493 | 0.527 | 0.587 |
-| Faithfulness (lexical) | 0.964 | 0.964 | 0.963 |
-| Uncited claims / claims | 2/55 | 2/55 | 2/54 |
-| Abstention on unanswerable | 1.00 | 1.00 | 0.80 |
-| Low-confidence rate on answerable | 0.325 | 0.375 | 0.325 |
-| Run latency p50 / p95 | 161 / 327 ms | 1,177 / 2,273 ms | 3,614 / 6,937 ms |
+| Answer-fact recall | 0.775 | 0.800 | 0.688 |
+| Answer-fact recall, strict | **0.625** | **0.625** | **0.588** |
+| Answerable questions answered "no direct answer" | 14/40 | 14/40 | 14/40 |
+| Evidence recall | 0.812 | 0.887 | 0.775 |
+| Citation precision | 0.607 | 0.625 | 0.625 |
+| Faithfulness (lexical) | 0.985 | 0.985 | 0.985 |
+| Uncited claims / claims | 1/67 | 1/67 | 1/66 |
+| Abstention on unanswerable | 0.80 | 0.80 | 0.80 |
+| Low-confidence rate on answerable | 0.350 | 0.350 | 0.350 |
+| Run latency p50 / p95 | 108 / 188 ms | 1,103 / 2,970 ms | 3,886 / 7,868 ms |
 
-Answer-fact recall by type (`hash` and `bge`): factoid 0.944, multi-doc 1.000, **paraphrase 0.412**.
+Answer-fact recall by type (`hash` and `bge`): factoid 1.000 and multi-doc 1.000. Paraphrase is 0.471
+(`hash`) and 0.529 (`bge`), but **0.118 strict** in every config.
 
 Answer-fact recall is measured on everything the user reads as the answer: the Markdown plus the
 structured comparison (per-document positions and contradictions), which the UI and the report
@@ -170,27 +185,27 @@ How to read this:
 - **Every citation was real.** Across 135 runs, every citation pointed to an existing chunk and the
   right page, with a verbatim quote. This is enforced structurally (see `finalize_citations` in the
   backend) and checked independently here.
-- **Paraphrase questions are the weak spot of demo mode.** For most failing paraphrase questions the
-  right chunk *was* retrieved and cited, but the extractive engine chose the wrong sentence from it.
-  For example, for *"How did the site protect crews from the heat?"* it quoted the heat-incident
-  sentence instead of the next one, which describes the 05:30 start time. Sentence selection by term
-  overlap (ordered by embedding similarity when bge is available) cannot reliably bridge paraphrases;
-  an LLM can. This is the expected gap between the zero-key demo engine and the LLM engine, and it is
-  why demo answers carry a visible banner.
-- **Confidence is conservative.** It is low on 32.5–37.5% of answerable questions.
-- **One unanswerable question still gets a confident-looking answer with `bge-ce`.** For u03,
-  *"What were the results of the velarotide Phase III trial?"*, the engine quoted a Phase II result
-  ("Velarotide 100 mg met the primary endpoint…") next to a sentence saying the Phase III programme *is
-  expected to* enrol 1,500 patients. Coverage is measured over the words of all quoted sentences
-  together, so "velarotide" from one and "Phase III" from the other made the answer look covered
-  (medium confidence). Requiring every question word in a single sentence would fix this case but
-  would mark many correct answers low. It is left unfixed and reported here rather than tuned away.
+- **Read the strict recall.** All 14 "no direct answer" replies are to paraphrase questions: the
+  engine declines 14 of the 17. Each reply shows the closest passages as related context, and in 4 to
+  7 of them (depending on the config) those passages contain the answer fact. The plain metric counts
+  those facts as found; the strict one does not. The extractive engine matches words, so it cannot
+  confirm that a passage answers a question worded differently. An LLM can, and that gap is why demo
+  answers carry a visible banner. Round 3 below explains the trade-off.
+- **Low confidence now means "not found".** The 35% low-confidence rate on answerable questions is
+  exactly the 14 not-found replies. Every question the engine does answer gets medium or high
+  confidence.
+- **One unanswerable question gets a confident-looking answer in every config.** For u03, *"What were
+  the results of the velarotide Phase III trial?"*, the engine quotes a Phase II result
+  ("Velarotide 100 mg met the primary endpoint…") from a paragraph that also says the Phase III
+  programme *is expected to* enrol 1,500 patients. The support check looks at the paragraph, which
+  contains both "velarotide" and "Phase III", so it passes, at medium confidence. Before round 3 this
+  happened only with `bge-ce`; see round 3.
 
 ## What the evaluation caught
 
-Each fix below is general and has a regression unit test. The failures were found by reading this
-dataset's results, though, and there is no held-out set, so the agent numbers are best read as
-development-set numbers (see Limitations).
+Each fix below is general and has a regression unit test. The failures in rounds 1 and 2 were found
+by reading the development set's results, so those numbers are best read as development-set numbers.
+Round 3 also reports the held-out set (see Limitations).
 
 ### Round 1: baseline (`20261208-140958-baseline`) → `20261208-142802`
 
@@ -271,14 +286,122 @@ Faithfulness rose from 0.87–0.91 to 0.96, but the two runs are **not** directl
 moved out of the Markdown into structured data in between, so the set of sentences being checked
 changed.
 
+### Round 3: answer only what the evidence supports (`20261208-170424` → `20261209-052713`)
+
+**Why.** The held-out baseline (`20261208-184653-qa_holdout`) showed what the development set could
+not. The extractive engine quoted the closest sentences for any question, so 7 of 8 unanswerable
+near-misses got a cited answer that looked confident (abstention 0.125 with `hash`). The development
+set's 5 unanswerable questions were too far from the corpus to show this.
+
+**What did not work first.** Before choosing a rule, I checked whether a score could tell answerable
+from unanswerable questions on the development set. Neither absolute bge cosine similarity nor
+cross-encoder scores separated paraphrased answerable questions from unanswerable near-misses, and
+neither did paragraph-level term coverage. So any threshold trades paraphrase answers for abstention.
+I chose precision: a wrong answer with a real citation looks trustworthy, while "no direct answer"
+with the closest passages shown does not mislead. (These calibration runs used throwaway scripts;
+their output was not kept.)
+
+14. **A support check before answering.** The best paragraph must cover the question's distinctive
+    terms, weighted by IDF, with a threshold of 0.4.
+15. **Years must match.** A year named in the question must appear in the passage.
+16. **The answer type must match.** "How many" and "when" questions need a figure or a date.
+17. **An explicit not-found reply.** When a check fails, the answer starts with "No direct answer in
+    the documents", names the missing terms, shows the closest passages as related context, and is
+    marked low confidence.
+    - The notice is rendered as a call-out, like the demo banner, so claim checks treat it as the
+      system speaking.
+    - In an intermediate run it was plain text, and its sentences counted as uncited claims:
+      faithfulness fell to 0.61 on the development set and 0.70 on the held-out set (reports not
+      kept).
+18. **Better sentence picking.** After the first pick, later sentences from the same paragraph are
+    preferred, and heading lines are no longer glued to the next sentence. This fixed q26 (*"How many
+    patients were randomised…"*, now answered "412").
+19. **Focused summaries.** A summary request about one subject summarises only the documents that
+    subject points to, and sentences repeated across documents (disclaimers) are left out. This was
+    found in the live demo, not by this harness.
+20. **No repeated follow-up searches.** The agent no longer re-runs a search it has already run. On
+    the development set, 36 of 135 runs went from 4 tool calls to 3, and the mean fell from 2.7 to
+    2.4 (`hash`, `bge`).
+
+Development set (`170424` → `052713`):
+
+| Metric | `hash` | `bge` | `bge-ce` |
+|---|---|---|---|
+| Answer-fact recall | 0.725 → 0.775 | 0.725 → 0.800 | 0.738 → 0.688 |
+| Answer-fact recall, strict | 0.725 → **0.625** | 0.725 → **0.625** | 0.738 → **0.588** |
+| Paraphrase recall, strict | 0.412 → **0.118** | 0.412 → **0.118** | 0.412 → **0.118** |
+| Answerable questions answered "no direct answer" | 0/40 → 14/40 | 0/40 → 14/40 | 0/40 → 14/40 |
+| Citation precision | 0.493 → 0.607 | 0.527 → 0.625 | 0.587 → 0.625 |
+| Evidence recall | 0.787 → 0.812 | 0.850 → 0.887 | 0.825 → 0.775 |
+| Abstention on unanswerable | 1.00 → **0.80** | 1.00 → **0.80** | 0.80 → 0.80 |
+| Low-confidence rate on answerable | 0.325 → 0.350 | 0.375 → 0.350 | 0.325 → 0.350 |
+
+Held-out set (`184653-qa_holdout` → `20261209-053453-qa_holdout`):
+
+| Metric | `hash` | `bge` | `bge-ce` |
+|---|---|---|---|
+| Abstention on unanswerable (8 near-misses) | 0.125 → **0.500** | 0.250 → **0.500** | 0.125 → **0.500** |
+| Answer-fact recall | 0.792 → 0.792 | 0.792 → 0.833 | 0.792 → 0.833 |
+| Answer-fact recall, strict | 0.792 → **0.667** | 0.792 → **0.667** | 0.792 → **0.646** |
+| Paraphrase recall, strict | 0.700 → **0.400** | 0.700 → **0.400** | 0.700 → **0.400** |
+| Answerable questions answered "no direct answer" | 0/24 → 6/24 | 0/24 → 6/24 | 0/24 → 7/24 |
+| Citation precision | 0.641 → 0.750 | 0.667 → 0.812 | 0.667 → 0.758 |
+| Evidence recall | 0.917 → 0.875 | 0.958 → 0.958 | 0.958 → 0.917 |
+| Low-confidence rate on answerable | 0.208 → 0.250 | 0.208 → 0.250 | 0.208 → 0.292 |
+| Citation validity, page accuracy, faithfulness | 1.000 → 1.000 | 1.000 → 1.000 | 1.000 → 1.000 |
+
+What to take from this:
+
+- **The gain is abstention on near-misses, and it is paid for in paraphrase answers.** On the held-out
+  set, abstention on the 8 near-misses rose from 0.125–0.25 to 0.50 in every config: x01, x06, x07 and
+  x08 now get the not-found reply. In exchange, 6 of 24 answerable questions (7 with `bge-ce`) get it
+  too, and strict recall fell from 0.792 to 0.646–0.667. On the development set, strict paraphrase
+  recall fell from 0.412 to 0.118. Most of those paraphrase answers were already marked low
+  confidence before round 3. Now they say "no direct answer" instead of presenting a weak quote as
+  the answer.
+- **Plain answer-fact recall went up, but read the strict number.** The plain rise comes partly from
+  not-found replies whose related passages contain the fact (4 to 7 per config on the development
+  set). Strict recall fell on both sets.
+- **Citation precision rose** (0.49–0.59 → 0.61–0.63) because irrelevant quotes are no longer
+  presented as answers.
+- **Faithfulness rose** from 0.96 to 0.985, but the set of claims changed: related passages are now
+  cited bullet points. Do not read it as a like-for-like gain.
+
+Regressions, kept and reported rather than tuned away:
+
+- **u03 is now answered in every config** (before: only `bge-ce`). The support check sees "velarotide"
+  and "Phase III" in the same paragraph, though the paragraph reports Phase II results. Development
+  abstention fell from 1.00 to 0.80 for `hash` and `bge`.
+- **q35 (`bge-ce`)**, *"Which vendor did the Eastmarch procurement committee recommend…"*, is now
+  answered with the document's title line and its disclaimer, at medium confidence. The title
+  contains every distinctive term. x05 on the held-out set was answered before round 3 and still is,
+  in the same way (*"Who is the chief executive of Helios Ridge Energy Ltd.?"*, answered with
+  "Prepared by the Helios Ridge Energy Ltd. operations office").
+- **q22 (`bge-ce`) and q30 (`hash`)**, both paraphrases, were answered before and now get the
+  not-found reply.
+- **x04 (`bge`) on the held-out set went the other way.** *"How many cyclist fatalities occurred on
+  Lindvik's painted lanes?"* was marked low confidence before. It is now answered with figures for
+  the protected lanes, because the paragraph has the question's terms and a number. x02 and x03 are
+  still answered, in every config, for the same reason.
+- **q07 shows a gap in the confidence rule.** Since before round 3, its correct answer has also quoted
+  an unrelated sentence from the cycling study. Round 3 raised its confidence from medium to high,
+  and it is that stray sentence that satisfies the "two documents" rule for high confidence
+  (fix 13).
+
 ## Limitations
 
 - **Small, synthetic and author-written.** 8 documents and 45 questions; the questions were written by
   the same author as the system. The results show relative differences between configurations and catch
   regressions. They are not comparable to public benchmarks (BEIR, MS MARCO, RAGAS suites).
 - **Development-set numbers.** The extractive engine's heuristics were refined by inspecting failures
-  on these same 45 questions. Expect lower scores on unseen documents and questions; a held-out set
-  would be needed for an unbiased estimate.
+  on the 45 development questions. Expect lower scores on unseen documents and questions.
+- **The held-out set is not fully blind.** It was written by the same author, over the same eight
+  documents. Its baseline run showed the unanswerable near-misses being answered, and that motivated
+  round 3. The changes were tuned on the development set only, but the held-out set was run five
+  times: the baseline, three times while round 3's changes landed (reports not kept), and the final
+  run after the last wording change. Read its after-numbers as optimistic too.
+- **Few unanswerable questions.** 5 in the development set and 8 held out, so one question moves
+  abstention by 0.20 or 0.125.
 - **Small corpus inflates recall.** Retrieval over 27 chunks is easier than over a real library. Treat
   the absolute R@K values as optimistic.
 - **The LLM path is not measured here.** These runs had no API key. Tokens and LLM calls are zero by

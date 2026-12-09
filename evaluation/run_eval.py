@@ -355,6 +355,8 @@ def visible_text(run: dict[str, Any]) -> str:
 
 def score_run(cfg: EvalConfig, q: Question, run: dict[str, Any], corpus: dict[str, dict[str, Any]],
               wall_ms: float) -> dict[str, Any]:
+    from app.agents.extractive import NOT_FOUND_LEAD
+
     answer = run.get("answer_markdown") or ""
     citations = run.get("citations") or []
     valid = relevant = page_checked = page_correct = 0
@@ -380,13 +382,18 @@ def score_run(cfg: EvalConfig, q: Question, run: dict[str, Any], corpus: dict[st
                       "valid": ok, "contains_gold": bool(hit_gold)})
     faith = faithfulness(answer, cited_text)
     result = run.get("result") or {}
+    recall = fact_recall(visible_text(run), q.answer_facts)
     abstained = (not citations) or run.get("confidence") == "low"
     return {
         "config": cfg.name, "id": q.id, "type": q.type, "question": q.question, "status": run["status"],
         "error": run.get("error_message"), "engine": result.get("engine"), "demo_mode": result.get("demo_mode"),
         "plan_type": (result.get("plan") or {}).get("question_type"),
         "confidence": run.get("confidence"), "support_score": run.get("support_score"),
-        "fact_recall": fact_recall(visible_text(run), q.answer_facts),
+        "fact_recall": recall,
+        # The extractive engine's "no direct answer" notice. Its related passages may still contain an answer
+        # fact, which fact_recall counts; the strict variant gives a not-found answer no credit.
+        "not_found": NOT_FOUND_LEAD in answer,
+        "fact_recall_strict": None if recall is None else (0.0 if NOT_FOUND_LEAD in answer else recall),
         "contradictions": len(((run.get("result") or {}).get("comparison") or {}).get("contradictions") or []),
         "citations": len(citations), "citations_valid": valid, "citations_relevant": relevant,
         "gold_items": len(q.gold), "gold_items_cited": len(covered),
@@ -414,6 +421,9 @@ def summarize_agent(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "runs": len(rows), "completed": len(done),
         "engine": next((r["engine"] for r in done if r["engine"]), None),
         "answer_fact_recall": mean(r["fact_recall"] for r in ans),
+        "answer_fact_recall_strict": mean(r["fact_recall_strict"] for r in ans),
+        "answerable": len(ans),
+        "not_found_answerable": sum(r["not_found"] for r in ans),
         "citation_validity": _ratio(sum(r["citations_valid"] for r in rows), sum(r["citations"] for r in rows)),
         "citation_precision": _ratio(sum(r["citations_relevant"] for r in ans), sum(r["citations"] for r in ans)),
         "evidence_recall": mean(_ratio(r["gold_items_cited"], r["gold_items"]) for r in ans),
@@ -436,6 +446,7 @@ def summarize_agent(rows: list[dict[str, Any]]) -> dict[str, Any]:
         if trows:
             summary["by_type"][t] = {
                 "n": len(trows), "answer_fact_recall": mean(r["fact_recall"] for r in trows),
+                "answer_fact_recall_strict": mean(r["fact_recall_strict"] for r in trows),
                 "evidence_recall": mean(_ratio(r["gold_items_cited"], r["gold_items"]) for r in trows)}
     return summary
 
@@ -516,6 +527,10 @@ def render_report(summary: dict[str, Any]) -> str:
         rows = [
             ("Runs completed", lambda a: f"{a['completed']}/{a['runs']}"),
             ("Answer-fact recall", lambda a: _f(a["answer_fact_recall"])),
+            ("Answer-fact recall, strict (a \"no direct answer\" reply scores 0)",
+             lambda a: _f(a["answer_fact_recall_strict"])),
+            ("Answerable questions answered \"no direct answer\"",
+             lambda a: f"{a['not_found_answerable']}/{a['answerable']}"),
             ("Citation validity (real chunk, page, verbatim quote)", lambda a: _f(a["citation_validity"])),
             ("Citation precision (cited chunk contains gold evidence)", lambda a: _f(a["citation_precision"])),
             ("Evidence recall (gold evidence cited)", lambda a: _f(a["evidence_recall"])),
@@ -538,7 +553,9 @@ def render_report(summary: dict[str, Any]) -> str:
                   "| Config | " + " | ".join(TYPES) + " |", "|---|" + "---|" * len(TYPES)]
         for name, c in agent_cfgs.items():
             cells = [_f(c["agent"]["by_type"].get(t, {}).get("answer_fact_recall")) for t in TYPES]
+            strict = [_f(c["agent"]["by_type"].get(t, {}).get("answer_fact_recall_strict")) for t in TYPES]
             lines.append(f"| `{name}` | " + " | ".join(cells) + " |")
+            lines.append(f"| `{name}` (strict) | " + " | ".join(strict) + " |")
     lines += ["", "See `evaluation/README.md` for metric definitions and known limitations.", ""]
     return "\n".join(lines)
 
