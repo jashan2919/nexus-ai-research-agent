@@ -70,7 +70,12 @@ def sanitize_plan(plan: ResearchPlan, question: str, allowed_doc_ids: set[str], 
     seen: set[str] = set()
     subtasks: list[PlannedSubtask] = []
     for i, st in enumerate(plan.subtasks[:max_subtasks], start=1):
-        sid = st.id if st.id and st.id not in seen else f"S{i}"
+        sid = (st.id or "").strip()
+        if not sid or sid in seen:  # missing or repeated: take the first free "S<n>"
+            n = i
+            while f"S{n}" in seen:
+                n += 1
+            sid = f"S{n}"
         seen.add(sid)
         query = (st.search_query or st.question or question).strip()[:500]
         subtasks.append(PlannedSubtask(
