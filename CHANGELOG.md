@@ -78,3 +78,31 @@ All notable changes to this project are recorded here. The format follows
 - **Docker.** The API image has a writable home and bakes in the embedding model
   (`PRELOAD_EMBEDDING_MODEL`). The worker has a real health check. CI reports Compose and
   smoke-test failures as annotations.
+
+### Fixes from the second audit
+
+- **Bad input gets a 422.** A NUL character in any text, a blank collection or session name, and an
+  `offset` or `page` above 2147483647 used to cause a 500 or store an empty name. They now return
+  `validation_failed`, and a value the database still refuses returns `invalid_input`.
+- **Request id on every error.** A 500 from an unexpected failure now carries `X-Request-ID` and the
+  security headers, like every other response.
+- **Lost and abandoned jobs.** An upload or run whose queue message cannot be sent is marked failed
+  instead of staying pending. Each job is claimed atomically, so a duplicate delivery does nothing.
+  With Celery, a sweep re-queues jobs that waited too long and fails jobs that stopped mid-way or
+  never started (`JOB_*` settings). Redis keeps its queue on a volume (append-only file).
+- **nginx after an API restart.** nginx resolves the API's address again while it runs, so it no
+  longer sends requests to an old container address.
+- **Planner.** Sub-question ids are always unique.
+- **Citations.** Sources cited only in summary facts or report findings are kept in the answer's
+  source list.
+- **DOCX pages.** A blank page no longer shifts the page numbers of later pages.
+- **Evidence ranking.** Results from different searches are scored on one scale before they are
+  merged, so an unreranked keyword score no longer outranks a reranked one.
+- **Bylines and letterheads.** The demo engine no longer quotes "Prepared by …" lines or a
+  letterhead under the title as an answer. A question about who prepared a document still gets
+  the byline.
+- **Long lists in the UI.** Sessions, runs and reports load 50 at a time with "Load more", and the
+  research document picker searches all indexed documents on the server. Before, only the newest
+  200 of each could be reached.
+- **Demo indexing banner.** The banner and its polling stop when no document is pending or
+  processing. Before, a failed or deleted sample document kept both going for good.

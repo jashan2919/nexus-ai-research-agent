@@ -59,7 +59,7 @@ export function AppShell() {
 function Sidebar({ onClose }: { onClose?: () => void }) {
   const { user, logout } = useAuth();
   const settings = useServerSettings();
-  // Keys carry the request parameters: History lists up to 200 sessions under ["conversations", "list", q],
+  // Keys carry the request parameters: History pages through sessions under ["conversations", "list", q],
   // so sharing a key with this 6-item list made History show only the six most recent.
   const conversations = useQuery({ queryKey: ["conversations", "recent", 6], queryFn: () => api.conversations.list({ limit: 6 }), staleTime: 15_000 });
   const server = settings.data?.server;

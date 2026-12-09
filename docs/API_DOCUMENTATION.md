@@ -15,7 +15,9 @@ shortened and long text is cut with "…".
 
 ### Authentication
 
-All endpoints except `/health`, `/auth/register` and `/auth/login` need a bearer token:
+All endpoints need a bearer token except `/health`, `/health/ready`, `POST /auth/register`,
+`POST /auth/login`, `GET /auth/demo` (whether the public demo is on) and `POST /auth/demo` (start a
+demo workspace):
 
 ```http
 Authorization: Bearer <access_token>
@@ -55,13 +57,14 @@ Every error uses one envelope:
 | 409 | `conflict` | The email or collection name is already taken, or the state does not allow the action (e.g. a report on an unfinished run) |
 | 413 | `payload_too_large` | The upload exceeds `MAX_UPLOAD_MB` |
 | 415 | `unsupported_media_type` | The extension is not allowed, or the content does not match it |
-| 422 | `validation_failed` | Schema validation failed; `details` lists each field |
+| 422 | `validation_failed` | Schema validation failed; `details` lists each field. This includes a blank name or title, a NUL character in any text, and an `offset` or `page` above 2147483647 |
+| 422 | `invalid_input` | The database refused a value the schema let through (out of range, or characters it cannot store) |
 | 429 | `rate_limited` | Too many requests; see the `Retry-After` header |
 | 500 | `internal_error` | Unexpected failure; the message is generic and details stay in the server log |
 | 503 | `service_unavailable` | A dependency is down (readiness), or the LLM provider is unavailable |
 
-Every response carries an `X-Request-ID` header, and a client can send its own. The same id appears in
-the error body and in the server's logs.
+Every response carries an `X-Request-ID` header, including a 500 from an unexpected failure, and a
+client can send its own. The same id appears in the error body and in the server's logs.
 
 ### Rate limits
 
@@ -77,7 +80,9 @@ Limits apply per user (or per client IP before sign-in) and per minute:
 
 ### Pagination
 
-List endpoints take `limit` and `offset`. `GET /documents` also returns `total`.
+List endpoints take `limit` (1–200, default 50) and `offset`. `GET /documents` also returns `total`;
+the others return a plain array, so a page shorter than `limit` is the last one. `GET /collections`
+is not paged: it returns every collection.
 
 ## Endpoints at a glance
 
