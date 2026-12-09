@@ -3,7 +3,7 @@
 # Build context is the repository root (see docker-compose.yml) so the nginx config
 # in infrastructure/ can be copied in.
 
-FROM node:22-slim AS build
+FROM node:26-slim AS build
 WORKDIR /app
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
