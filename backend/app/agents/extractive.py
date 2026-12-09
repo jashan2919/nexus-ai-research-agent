@@ -702,10 +702,18 @@ class ExtractiveReasoningEngine:
     # ------------------------------------------------------------- summarization
     def summarize(self, evidence: list[EvidenceItem], focus: str | None, length: str) -> SummaryResult:
         n = {"short": 3, "medium": 5, "long": 8}.get(length, 5)
+        # A sentence repeated across documents is boilerplate (a disclaimer, a letterhead line):
+        # it would score as the most "central" sentence while saying nothing about any document.
+        seen_in: dict[str, set[str]] = {}
+        for item in evidence:
+            for sent in _evidence_sentences(item.text):
+                seen_in.setdefault(sent.lower(), set()).add(item.chunk.document_id)
         doc_freq: Counter[str] = Counter()
         candidates: list[tuple[str, EvidenceItem, set[str]]] = []
         for item in evidence:
             for sent in _evidence_sentences(item.text):
+                if len(seen_in[sent.lower()]) > 1:
+                    continue
                 terms = set(content_terms(sent))
                 if len(terms) >= 4:
                     candidates.append((sent, item, terms))

@@ -69,11 +69,14 @@ class EvidencePool:
     def by_ref(self) -> dict[int, EvidenceItem]:
         return {i.ref: i for i in self._items.values()}
 
-    def select(self, token_budget: int, subtask_ids: list[str] | None = None) -> list[EvidenceItem]:
-        """Pick evidence for final synthesis: best item per subtask first (coverage), then by score."""
+    def select(self, token_budget: int, subtask_ids: list[str] | None = None,
+               document_ids: list[str] | None = None) -> list[EvidenceItem]:
+        """Pick evidence for final synthesis: best item per subtask first (coverage), then by score.
+        ``document_ids`` limits the choice to those documents (e.g. the ones a summary is about)."""
         chosen: dict[str, EvidenceItem] = {}
         used = 0
-        ordered = sorted(self._items.values(), key=lambda i: -i.score)
+        ordered = sorted((i for i in self._items.values() if not document_ids or i.chunk.document_id in document_ids),
+                         key=lambda i: -i.score)
         for sid in subtask_ids or []:
             for item in ordered:
                 if sid in item.subtasks and item.chunk.chunk_id not in chosen:

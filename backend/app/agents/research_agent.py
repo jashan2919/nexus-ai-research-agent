@@ -14,6 +14,7 @@ predictable cost envelope; each step is recorded for the live execution timeline
 from __future__ import annotations
 
 import logging
+import math
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -36,6 +37,14 @@ from app.tools.base import ToolContext, ToolExecutor
 logger = logging.getLogger(__name__)
 
 COMPARISON_RELEVANCE_RATIO = 0.6
+SUMMARY_TARGET_RATIO = 0.6
+
+# Words that ask for a summary or refer to the material in general ("Summarize all my documents"),
+# as opposed to words that say what the summary is about.
+_SUMMARY_REQUEST_TERMS = frozenset(content_terms(
+    "summarize summarise summary summaries summarizing overview overviews main key points themes theme "
+    "highlights executive brief briefly short document documents file files everything all whole entire "
+    "give provide write tell describe explain about please"))
 
 
 def named_documents(question: str, names: dict[str, str]) -> list[str]:
@@ -55,6 +64,40 @@ def named_documents(question: str, names: dict[str, str]) -> list[str]:
             scored.append((matched / len(terms), doc_id))
     scored.sort(key=lambda s: -s[0])
     return [doc_id for _, doc_id in scored]
+
+def summary_targets(question: str, items: list[EvidenceItem], names: dict[str, str]) -> list[str]:
+    """Documents a summary request is about ("Summarize the NTX-401 Phase II trial"), best first.
+
+    Returns [] when the request is general ("Summarize my documents") or no document stands out,
+    which means: summarise everything in scope. A document named in the question wins outright.
+    Otherwise each document that retrieval surfaced is scored by the share of the question's
+    distinctive terms found in its retrieved text or file name, each term weighted by inverse
+    document frequency over those documents, so a rare identifier ("NTX-401") counts for far more
+    than a word many documents share ("trial", "2024").
+    """
+    named = named_documents(question, names)
+    if named:
+        return named
+    terms = set(content_terms(question)) - _SUMMARY_REQUEST_TERMS
+    doc_terms: dict[str, set[str]] = {}
+    for item in items:
+        doc_id = item.chunk.document_id
+        if doc_id not in doc_terms:
+            doc_terms[doc_id] = set(name_terms(names.get(doc_id, item.chunk.document_name)))
+        doc_terms[doc_id].update(content_terms(item.text))
+    if not terms or len(doc_terms) < 2:
+        return []
+    n = len(doc_terms)
+    df = {t: sum(1 for found in doc_terms.values() if t in found) for t in terms}
+    weights = {t: math.log(1 + n / df[t]) for t in terms if df[t]}
+    total = sum(weights.values())
+    if not total:
+        return []
+    scores = {d: sum(w for t, w in weights.items() if t in found) / total for d, found in doc_terms.items()}
+    top = max(scores.values())
+    chosen = [d for d, sc in sorted(scores.items(), key=lambda kv: -kv[1]) if sc >= SUMMARY_TARGET_RATIO * top]
+    return chosen if top >= 0.5 and len(chosen) < n else []
+
 
 NO_EVIDENCE_ANSWER = (
     "I could not find information that answers this question in the documents in scope. "
@@ -156,6 +199,7 @@ class ResearchAgent:
                                   title=f"{st.id}: {st.tool} — “{truncate(st.search_query, 80)}”")
             followups = 0
             last_tool = st.tool
+            tried = {(st.tool, " ".join(st.search_query.lower().split()))}
             assessment: EvidenceAssessment | None = None
             while True:
                 items = ctx.pool.for_subtask(st.id)[:6]
@@ -166,8 +210,10 @@ class ResearchAgent:
                 followups += 1
                 tool = assessment.follow_up_tool or ("keyword_search" if last_tool != "keyword_search"
                                                      else "semantic_search")
-                if tool == last_tool and assessment.follow_up_query.strip() == st.search_query.strip():
-                    break  # an identical retry cannot find anything new
+                attempt = (tool, " ".join(assessment.follow_up_query.lower().split()))
+                if attempt in tried:
+                    break  # repeating a search already run cannot find anything new
+                tried.add(attempt)
                 rec.info("analysis", f"{st.id}: evidence incomplete — follow-up retrieval #{followups}",
                          status="info", detail={"missing": assessment.missing_information,
                                                 "follow_up_query": assessment.follow_up_query, "tool": tool})
@@ -190,18 +236,28 @@ class ResearchAgent:
 
         # 5. Summary --------------------------------------------------------------
         summary: SummaryResult | None = None
+        focus_docs: list[str] = []
         if plan.needs_summary:
             self._check_cancelled()
             ctx.current_subtask = "summary"
             requested = list(ctx.documents) if ctx.restrict_to_documents else []
+            if not requested:
+                # "Summarize the NTX-401 trial" is about one document, not the whole library.
+                focus_docs = summary_targets(question, ctx.pool.items(),
+                                             {d: info.name for d, info in ctx.documents.items()})[:10]
+                if focus_docs:
+                    rec.info("summarization", f"Summary focused on {count_noun(len(focus_docs), 'document')} "
+                             "the question is about", detail={"documents": [ctx.documents[d].name for d in focus_docs
+                                                                            if d in ctx.documents]})
             result = self.executor.execute("summarization", {
-                "document_ids": requested[:10], "focus": None if cfg.mode == "summarize" else question,
+                "document_ids": (requested or focus_docs)[:10], "focus": None if cfg.mode == "summarize" else question,
                 "length": "long" if cfg.mode == "research" else "medium"}, ctx, title="Summarizing documents")
             summary = result.output.summary if result.success and result.output else None
 
         # 6. Answer generation ----------------------------------------------------
         self._check_cancelled()
-        evidence = ctx.pool.select(cfg.context_token_budget, subtask_ids=ctx.state["subtask_ids"])
+        evidence = ctx.pool.select(cfg.context_token_budget, subtask_ids=ctx.state["subtask_ids"],
+                                   document_ids=focus_docs or None)
         if not evidence:
             rec.info("generation", "No relevant evidence found — returning an explicit no-answer", status="completed")
             answer = SynthesizedAnswer(answer_markdown=NO_EVIDENCE_ANSWER, key_points=[], confidence="low",
