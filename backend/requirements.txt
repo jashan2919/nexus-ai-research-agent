@@ -2,7 +2,7 @@
 # Pinned to the versions the test suite and evaluation were run with.
 
 # Web API
-fastapi==0.165.2
+fastapi==0.168.0
 uvicorn[standard]==0.56.0
 python-multipart==0.0.34
 pydantic==2.14.4
@@ -23,7 +23,7 @@ celery==5.7.0
 redis==8.2.0
 
 # Retrieval
-qdrant-client==1.20.0
+qdrant-client==1.20.1
 numpy==2.4.6
 fastembed==0.9.1          # EMBEDDING_PROVIDER=fastembed and the cross-encoder reranker
 onnxruntime==1.32.0
@@ -34,8 +34,8 @@ python-docx==1.2.0
 fpdf2==2.9.0
 
 # LLM providers (only used when the matching API key is configured)
-anthropic==2.18.0
-openai==3.66.0
+anthropic==2.20.0
+openai==3.68.0
 httpx==0.29.0
 
 # Packaging: pinned so no environment keeps an old setuptools with known advisories (pip-audit
